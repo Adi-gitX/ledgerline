@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ledgerline: receipt-grounded multi-agent incident triage</title>
+    <meta name="description" content="Multi-agent incident triage where every claim must quote a tool receipt, checked by a deterministic verifier and gated by a policy engine." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%2310b981'/><path d='M9 9h4v11h10v4H9z' fill='white'/></svg>" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="brand">
+        <span class="logo">L</span>
+        <div>
+          <div class="name">Ledgerline</div>
+          <div class="tagline">Multi-agent incident triage where every claim has to show its receipt</div>
+        </div>
+      </div>
+      <div class="top-right">
+        <span id="mode" class="mode">connecting...</span>
+        <a class="gh" href="https://github.com/Adi-gitX/ledgerline" target="_blank" rel="noopener">Source</a>
+      </div>
+    </header>
+
+    <main class="layout">
+      <aside class="panel controls">
+        <h2>1. Pick an incident</h2>
+        <div id="scenarios" class="scenarios"></div>
+        <div class="incident-box">
+          <div class="label">Incident report the agents receive</div>
+          <p id="incident" class="incident"></p>
+        </div>
+        <h2>2. Inject failures (optional)</h2>
+        <p class="hint">Each toggle breaks something on purpose so you can watch the pipeline recover or refuse.</p>
+        <div id="faults" class="faults"></div>
+        <label class="pace"><input type="checkbox" id="pace" checked /> Readable pacing (spaces agent steps about 0.35s apart)</label>
+        <button id="run" class="run">Run triage</button>
+      </aside>
+
+      <section class="panel center">
+        <div id="pipeline" class="pipeline"></div>
+        <div id="counters" class="counters"></div>
+        <div class="trace-head">
+          <h2>Live execution trace</h2>
+          <span id="run-id" class="muted"></span>
+        </div>
+        <ol id="trace" class="trace"><li class="empty">Pick an incident and press Run triage. Events stream here as each agent works.</li></ol>
+      </section>
+
+      <section class="panel right">
+        <h2>Result</h2>
+        <div id="result" class="result"><p class="muted">The report appears here once the reporter finishes. It only contains claims that passed verification.</p></div>
+        <h2>Receipt ledger</h2>
+        <p class="hint">Every tool output is stored with a content hash id. Agents can only cite what is in here.</p>
+        <div id="receipts" class="receipts"></div>
+      </section>
+    </main>
+    <footer class="foot" id="foot"></footer>
+    <script type="module" src="/src/main.ts"><\/script>
+  </body>
+</html>
