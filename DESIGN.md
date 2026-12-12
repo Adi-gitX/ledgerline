@@ -5,10 +5,11 @@ around one idea, the chain of custody: every conclusion on screen can be followe
 verifier's checks to the exact receipt and quote it rests on. Anything that has not passed
 verification is never styled as fact.
 
-The material is Hallmark's **Vantage** theme (blue-black ground, steel ink, Geologica, hairlines,
-one lime signal), translated from reality capture to incident investigation. The page is an app
-screen, so Hallmark's app-screen rules apply: no hero, no marketing sections, density is the design,
-and every region that loads data has a loading, empty, error and full state.
+The look is a light operations console: a white sidebar, framed figure cards, black primary
+actions and green for whatever is live or verified. Its visual language follows a reference video
+the owner supplied (an agent automation dashboard concept), used as inspiration only: no
+layout, artwork, copy or code was taken from it, and none of its product names or logos appear. The
+dark theme from the previous design stays available under Appearance.
 
 This file is the contract. `web/src/styles.css` implements it, and its first lines carry the
 Hallmark stamp.
@@ -16,135 +17,113 @@ Hallmark stamp.
 ## Principles
 
 1. **Trace backwards.** A claim links to its checks, a check links to its receipt, a receipt shows
-   the quote highlighted in its raw output. The pipeline draws the ledger connected to the stages
-   that write, cite and check it.
-2. **One signal.** Lime means verified, live or primary. It never decorates a heading or a border.
-3. **State, not ornament.** Colour, icon and words carry state together, never colour alone. Motion
-   only reports a change of state.
-4. **Show the real thing.** Every figure comes from a run event or the report. Nothing is estimated,
-   nothing is invented, controls that cannot act are not drawn.
-5. **Quiet until it matters.** Zero counts are muted; exceptions (retries, rejections, blocks) step
-   forward in amber or red.
+   the quote highlighted in its raw output.
+2. **Real figures only.** Every number, bar, node and card is read from a stored run or the run on
+   screen. There are no week-over-week deltas, because the server keeps runs for a day, and no
+   welcome copy or invented totals.
+3. **One signal.** Green means live or verified. Black is for the primary action. Amber and red are
+   kept for exceptions: retries, unsupported claims, rejections and blocks.
+4. **State, not ornament.** Colour, icon and words carry state together, never colour alone. Motion
+   reports a change of state or draws data in; it never loops for decoration.
+5. **No dead controls.** Every button, tile, bar and node does something. Controls that cannot act
+   are not drawn.
 
 ## Colour
 
-All colour goes through tokens at `:root`. Values were checked for contrast in the browser.
+Light (default):
 
 | Token | Value | Use |
 | --- | --- | --- |
-| `--bg` | `#0b0f12` | Workspace ground |
-| `--bg-2` | `#10161a` | Side columns, wells, inputs |
-| `--bg-3` | `#151c21` | Raised: hover rows, selected rows, menus |
-| `--rule` | `#242d34` | Hairline dividers |
-| `--rule-2` | `#35414a` | Strong rules, control outlines, corner ticks |
-| `--field` | `#5d6b76` | Input edges (3:1 against `--bg-2`) |
-| `--ink` | `#e8edf0` | Primary text |
-| `--ink-2` | `#a1adb7` | Secondary text |
-| `--muted` | `#7d8b96` | Supporting text (4.9:1 on `--bg`) |
-| `--signal` | `#c6f46d` | Verified, live, primary action, selection |
-| `--signal-ink` | `#16200a` | Text on lime |
-| `--warn` | `#d9ab61` | Handled problems: retries, repairs, unsupported claims, approvals waiting |
-| `--bad` | `#e87979` | Rejected claims, blocked actions, failures, quarantined input |
-| `--info` | `#8caec8` | Simulation mode, neutral system notes |
+| `--page` | `#f7f7f8` | Page ground |
+| `--panel` | `#ffffff` | Cards, sidebar, dialog |
+| `--frame` | `#f1f1f3` | The outer frame around figure cards and the chart row |
+| `--ink` / `--ink-2` / `--muted` | `#111113` / `#3f3f46` / `#66666f` | Text, 4.9:1 or better on every surface |
+| `--primary` | `#111113` | Primary buttons, the focused bar |
+| `--signal` | `#166534` | Verified text, approved decisions |
+| `--live` | `#16a34a` | Live dots and flow beads |
+| `--warn` / `--bad` | `#92400e` / `#b91c1c` | Exceptions |
+| `--teal` / `--purple` | `#0891b2` / `#7c3aed` | Retries and claims not verified, in the chart only |
+| `--field` | `#8a8a94` | Field and control borders, 3:1 or better |
 
-Tints are derived with `color-mix` from these tokens, never written as new colours.
+Dark keeps the previous steel palette (`#0b0f12` ground, `#c6f46d` signal) with the same token
+names, so every component works in both. The theme is stored in this browser only; System follows
+the operating system.
 
 ## Type
 
-- **Geologica** (variable, OFL) for everything a person reads: headings, prose, labels, figures.
-  Headings use weight 300 to 400 with the sharpened corners (`"SHRP" 100`); body text 350 to 400
-  at 13 to 14px. Labels are the body face a step smaller, sentence case, never tracked capitals.
-- **JetBrains Mono** (variable, OFL) only for machine values: receipt ids, run ids, hashes, tool
-  names in payloads, logs, raw JSON and config diffs.
-- Figures use `font-variant-numeric: tabular-nums`; a unit follows a figure a step smaller in
-  `--muted`.
-
-| Step | Size | Use |
-| --- | --- | --- |
-| Display | 28px / 300 | Idle workspace statement, conclusion claim on wide screens |
-| Section | 18px / 400 | Inspector section heads |
-| Panel | 14px / 450 | Panel titles, stage names |
-| Body | 13.5px / 380 | Application text |
-| Meta | 12px / 400 | Metadata, labels |
-| Code | 12px | Logs, payloads, hashes |
+Inter (variable) for everything a person reads, JetBrains Mono for machine values: receipt ids,
+hashes, tool names, run ids and payloads. Both are SIL Open Font License, self-hosted through
+Fontsource. Sizes: 26 page title, 28 figure, 17 section, 15 panel, 13.5 body, 12.5 meta, 11.5 small.
+Figures use tabular numbers. Labels are sentence case.
 
 ## Geometry
 
-- 4px spacing scale: 4, 8, 12, 16, 20, 24, 32, 40.
-- Radius 4px for controls and wells, 6px for menus and drawers, 999px only for the primary run
-  action and compact state markers.
-- Columns are separated by hairlines, not gaps or cards. No card sits inside another.
-- Corner ticks (Vantage) frame the one measured object on a screen: the execution pipeline.
-- No decorative shadows. The drawer uses a solid edge; elevation is a lighter surface.
+Radii 6, 8, 12 and 16 px; figure cards nest a 12 px white card inside a 16 px grey frame. Spacing
+runs on a 4 px scale (4, 8, 12, 16, 20, 24, 32, 40). Controls are 32 to 36 px tall. Shadows are two
+soft layers and only lift cards, tiles and popovers.
 
 ## Layout
 
-Desktop first, a single workspace at 100vh from 1280px up:
-
-```
-toolbar      wordmark | incident context | run status          mode | approvals | runs | source
-navigator    incident list, brief, failure injection, live model, pacing, run action (sticky)
-workspace    pipeline instrument, telemetry, trace | timeline with filters
-inspector    Conclusion | Actions | Evidence tabs
-```
-
-- 1536 and up: navigator 300px, inspector 440px.
-- 1280 to 1535: navigator 280px, inspector 400px.
-- 900 to 1279: navigator and workspace side by side; the inspector moves under the workspace and the
-  page scrolls.
-- Under 900: one column in reading order (navigator, workspace, inspector). The pipeline keeps its
-  geometry and scrolls sideways inside its own frame.
+- **Sidebar** (264 px): Workspace (Overview, Investigation, Approvals with its waiting count, Run
+  history), Setup (Settings, Appearance, Source), the five newest runs, and a card showing the open
+  run's tool calls against its budget. It collapses to an icon rail by hand, by default below
+  1024 px, and becomes a bottom tab bar on phones.
+- **Top bar:** breadcrumb, search across bundled incidents and stored runs (Cmd or Ctrl K), New
+  investigation, and a bell that shows when actions wait for approval.
+- **Overview:** four figure cards, then one framed row holding the evidence-per-run chart and the
+  tool hub, then the seven agents as a horizontal row of cards.
+- **Investigation:** the pipeline, the run telemetry and the trace in the main column; the
+  inspector (Conclusion, Actions, Evidence) is sticky on the right and drops below at 1279 px.
+- **Run history** and **Settings** are plain pages with one card each.
+- Breakpoints: 1536, 1440, 1280, 1024, 900 and 600 px. Tested at 1920, 1536, 1440, 1280, 1024, 768
+  and 390.
 
 ## Components
 
-- **Mark.** A ruled ledger: a spine with three entries, the last one lime. It stands for recorded
-  evidence with one verified line.
-- **Toolbar.** 48px. Identity on the left, the current incident and run status in the middle,
-  actions on the right. Simulation reads "Simulation" with a flask icon in `--info`; live mode reads
-  "Live model" with the model name and a lime dot. They never look alike.
-- **Navigator rows.** Incidents are rows with a title and a mono id; the selected row gets a 2px
-  lime spine and the raised surface. Failure injection is a ruled list of switches.
-- **Pipeline instrument.** Custom SVG sized to its container at 1:1 so text never scales. Seven
-  stages on one trace line; markers show pending (hollow), active (lime with a slow ring), done
-  (ink check), warned (amber, with the retry count) and failed (red cross). The verifier to analyst
-  revision loop and the analyst to investigator follow-up loop are real edges. The receipt ledger is
-  a rail under the stages with one tick per receipt, connected to the stages that write (investigator),
-  cite (analyst, reporter) and check (verifier) it; a tick turns lime when a verified claim cites it
-  and red when a rejected claim does. Stages are keyboard focusable; selecting one filters the trace
-  and shows its measured details.
-- **Telemetry.** Four primary measures (tool calls of budget, receipts, verified claims, rejected
-  claims) in figures, then the exceptions as a compact inline list that is muted at zero.
-- **Trace.** Rows with time, agent (shown when it changes), an event icon, and the sentence in
-  Geologica. Payloads open inline in mono with a copy action. Filters for agent, event kind and text;
-  expand and collapse all; Follow keeps the newest row in view and pauses when you scroll up.
-- **Timeline.** A waterfall on the server clock with gridlines, agent rows and nested tool rows.
-- **Inspector.** Conclusion (claim, verification checks, supporting receipts, other findings,
-  rejected claims, report and downloads), Actions (policy decision and reason per action, approval
-  controls, audit chain), Evidence (tool budget meter and the receipt ledger). A receipt opens inline
-  with its tool, arguments, time, hash id, the claims that cite it and its raw output with the cited
-  quote highlighted.
-- **Recent runs.** A drawer laid out as a run log table.
-- **Notices.** Only for effects the page cannot show (a citation of a missing receipt, a refused
-  clipboard). Successful actions are confirmed in place.
+- **Figure card.** Icon, label, figure that counts up (CountUp.js) when it changes, unit, then a
+  footer line with what the figure means and an info tooltip with its exact rule.
+- **Evidence per run.** Apache ECharts stacked bars per stored run: receipts, retries and claims not
+  verified, over a pale column for the tool budget. Bars are grey until focused; the focused run is
+  drawn in black, teal and purple with a tooltip. Hover, click, arrow keys and Enter all work, and
+  the chart carries an ECharts aria description of every bar. Range: 7, 14 or 30 runs.
+- **Tool hub.** The investigator in the middle, its six tools around it as buttons that open that
+  tool's receipts. Edges are ECharts flow lines; green beads travel out along tools that were
+  called, amber along tools that failed or retried, and idle tools get a dashed line.
+- **Agent card.** Status pill, last note, description, events, time on the clock, retries, and two
+  actions: Timeline and View trace, both filtered to that agent.
+- **New investigation dialog.** Incident chips, a paste-your-own tab, failure tiles with a live
+  description of what each will cause, readable pacing, and Start. Focus is trapped while open and
+  returns where it came from.
+- **Pipeline, trace, inspector, receipts, actions and audit chain** keep the behaviour of the
+  previous design: real trace filters, a two-step approval that never bypasses the guardian, blocked
+  actions without an approve control, and receipts with the cited quote highlighted.
+- **Claims not verified.** Labelled "Claimed:", rejected text struck through in red, unsupported
+  reasons on an amber rule. The run telemetry and the overview call the total "Not verified" and
+  split it into rejected and unsupported.
+- **Evidence weight.** Shown under Verification as the verifier's score with the sum that produced
+  it (0.25 per tool plus 0.1 per checked quote, capped at 1). It counts evidence; it is not a
+  probability.
+- **Notices.** A toast when a run finishes (verified, with a link to the conclusion or the waiting
+  actions, or inconclusive), and for effects the page cannot show in place.
 
 ## Motion
 
-120ms for hover and press, 200ms for panels and rows, 240ms for the drawer, `cubic-bezier(0.2, 0.8,
-0.2, 1)` out. The only loops are the active stage ring and the run status loader, and both stop when
-nothing is running. `prefers-reduced-motion` removes all of it; every state stays readable still.
+120 ms for hover and press, 180 ms for panels, 240 ms for the dialog and notices, `cubic-bezier(0.23,
+1, 0.32, 1)`. Data is the one exception: chart bars grow in over 520 ms with a short stagger and
+figures count over 600 ms, because the point is to see the numbers arrive; updates after that take
+220 ms. The only loops are the live dots, the pulse on the hub while a run is in progress, and the
+flow beads, and the beads stop whenever the overview is off screen. `prefers-reduced-motion` turns
+off chart animation, flow beads, counting and every loop; every state stays readable still.
 
 ## What is deliberately absent
 
 - Execution of remediation. Ledgerline proposes, gates and records approvals; it does not run
-  actions, so there is no "executed" or "failed execution" state to show.
-- Confidence percentages. The evidence score is a capped heuristic (0.25 per corroborating tool plus
-  0.1 per checked quote) and is labelled with its formula.
-- A marketing page. The idle workspace states what the product does in one line and the run action
-  is the call to action.
+  actions.
+- Confidence percentages and week-over-week growth figures.
+- Third-party product logos. The hub shows Ledgerline's own six tools.
 
 ## Credits
 
-Material: Hallmark's Vantage theme (MIT). Fonts: Geologica and JetBrains Mono, both SIL Open Font
-License, self-hosted through Fontsource. Icons: Lucide (ISC). Pattern references, recreated from
-scratch: Bencho (segmented meter, nine-pixel loader, notice stack), transitions.dev, libraries.dev,
-Kobra, Evil Charts, affectUI, BoardUI.
+Visual inspiration: a dashboard concept video supplied by the owner. Charts: Apache
+ECharts (Apache-2.0). Counting figures: CountUp.js (MIT). Fonts: Inter and JetBrains Mono (SIL Open
+Font License) through Fontsource. Icons: Lucide (ISC). Process: Hallmark (MIT).
