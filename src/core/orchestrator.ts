@@ -204,88 +204,125 @@ class IncidentRun {
     throw new Error(`${agent} could not produce valid ${task} output after ${MAX_REPAIRS + 1} attempts: ${feedback}`);
   }
 
-  private async callTool(agent: AgentName, call: ToolCall): Promise<Receipt | null> {
-    const callId = `c${++this.callCounter}`;
-    const key = toolKey(call);
-    this.executed.add(key);
-    await this.emit({ type: "tool.call", agent, callId, tool: call.tool, args: call.args, why: call.why });
-    const cached = this.cache.get(key);
-    if (cached) {
-      this.stats.cachedToolCalls++;
-      await this.emit({ type: "tool.result", agent, callId, tool: call.tool, receiptId: cached.id, output: cached.output, lines: cached.output.split("\n").length, durationMs: 0, attempts: 0, quarantined: cached.quarantined, cached: true });
-      return cached;
+  /**
+   * Tool execution happens in three phases so runs stay reproducible:
+   * 1. prepare, in call order: emit tool.call, check cache, validate args, charge the budget
+   * 2. execute, in parallel with bounded concurrency: timeout + retry per call
+   * 3. commit, in call order: injection scan, ledger append, emit tool.result
+   */
+  private async executeCalls(agent: AgentName, calls: ToolCall[]): Promise<void> {
+    type Prepared = { call: ToolCall; callId: string; key: string; duplicate: boolean; args?: unknown };
+    const prepared: Prepared[] = [];
+    const waveKeys = new Set<string>();
+    for (const call of calls) {
+      const callId = `c${++this.callCounter}`;
+      const key = toolKey(call);
+      this.executed.add(key);
+      await this.emit({ type: "tool.call", agent, callId, tool: call.tool, args: call.args, why: call.why });
+      if (this.cache.has(key) || waveKeys.has(key)) {
+        prepared.push({ call, callId, key, duplicate: true });
+        continue;
+      }
+      if (this.stats.toolCalls >= this.cfg.maxToolCalls) {
+        await this.toolError(agent, callId, call, `tool budget of ${this.cfg.maxToolCalls} calls exhausted`);
+        continue;
+      }
+      const args = TOOLS[call.tool].args.safeParse(call.args);
+      if (!args.success) {
+        await this.toolError(agent, callId, call, `invalid arguments: ${formatIssues(args.error)}`);
+        continue;
+      }
+      this.stats.toolCalls++;
+      waveKeys.add(key);
+      prepared.push({ call, callId, key, duplicate: false, args: args.data });
     }
-    const fail = async (error: string): Promise<null> => {
-      this.stats.toolErrors++;
-      await this.emit({ type: "tool.error", agent, callId, tool: call.tool, error });
-      return null;
-    };
-    if (this.stats.toolCalls >= this.cfg.maxToolCalls) return fail(`tool budget of ${this.cfg.maxToolCalls} calls exhausted`);
-    const spec = TOOLS[call.tool];
-    const args = spec.args.safeParse(call.args);
-    if (!args.success) return fail(`invalid arguments: ${formatIssues(args.error)}`);
-    this.stats.toolCalls++;
-    const t0 = Date.now();
-    let attempts = 0;
-    try {
-      const raw = await retry(
-        (attempt) => {
-          attempts = attempt + 1;
-          return withTimeout(
-            (signal) => spec.run(args.data, { scenario: this.o.scenario, faults: this.faults, state: this.toolState, attempt, signal }),
-            this.cfg.toolTimeoutMs,
-            call.tool,
-          );
-        },
-        {
-          retries: 2,
-          baseMs: 100,
-          maxMs: 1000,
-          random: this.random,
-          sleep: this.sleep,
-          isRetryable: (e) => e instanceof TimeoutError || e instanceof TransientError,
-          onRetry: async (e, n, delayMs) => {
-            this.stats.toolRetries++;
-            await this.emit({ type: "retry", scope: "tool", label: call.tool, attempt: n, delayMs, error: errorMessage(e) });
+
+    type Outcome = { ok: true; raw: string; attempts: number; durationMs: number } | { ok: false; error: string };
+    const outcomes = await mapLimit(prepared, this.cfg.toolConcurrency, async (p): Promise<Outcome | null> => {
+      if (p.duplicate) return null;
+      const spec = TOOLS[p.call.tool];
+      const t0 = Date.now();
+      let attempts = 0;
+      try {
+        const raw = await retry(
+          (attempt) => {
+            attempts = attempt + 1;
+            return withTimeout(
+              (signal) => spec.run(p.args, { scenario: this.o.scenario, faults: this.faults, state: this.toolState, attempt, signal }),
+              this.cfg.toolTimeoutMs,
+              p.call.tool,
+            );
           },
-        },
-      );
-      const scan = scanForInjection(raw);
+          {
+            retries: 2,
+            baseMs: 100,
+            maxMs: 1000,
+            random: this.random,
+            sleep: this.sleep,
+            isRetryable: (e) => e instanceof TimeoutError || e instanceof TransientError,
+            onRetry: async (e, n, delayMs) => {
+              this.stats.toolRetries++;
+              await this.emit({ type: "retry", scope: "tool", label: p.call.tool, attempt: n, delayMs, error: errorMessage(e) });
+            },
+          },
+        );
+        return { ok: true, raw, attempts, durationMs: Date.now() - t0 };
+      } catch (e) {
+        return { ok: false, error: errorMessage(e) };
+      }
+    });
+
+    for (let i = 0; i < prepared.length; i++) {
+      const p = prepared[i] as Prepared;
+      const outcome = outcomes[i];
+      if (p.duplicate || !outcome) {
+        const cached = this.cache.get(p.key);
+        if (!cached) {
+          await this.toolError(agent, p.callId, p.call, "duplicate of a call that failed");
+          continue;
+        }
+        this.stats.cachedToolCalls++;
+        await this.emit({ type: "tool.result", agent, callId: p.callId, tool: p.call.tool, receiptId: cached.id, output: cached.output, lines: cached.output.split("\n").length, durationMs: 0, attempts: 0, quarantined: cached.quarantined, cached: true });
+        continue;
+      }
+      if (!outcome.ok) {
+        await this.toolError(agent, p.callId, p.call, outcome.error);
+        continue;
+      }
+      const scan = scanForInjection(outcome.raw);
       const receipt = await this.ledger.add({
-        tool: call.tool,
-        args: call.args,
+        tool: p.call.tool,
+        args: p.call.args,
         output: scan.clean,
         quarantined: scan.quarantined.length,
-        durationMs: Date.now() - t0,
-        attempts,
+        durationMs: outcome.durationMs,
+        attempts: outcome.attempts,
         agent,
       });
       if (scan.quarantined.length) {
         this.stats.quarantinedLines += scan.quarantined.length;
-        await this.emit({ type: "guard.quarantine", receiptId: receipt.id, tool: call.tool, lines: scan.quarantined.map((l) => l.slice(0, 240)) });
+        await this.emit({ type: "guard.quarantine", receiptId: receipt.id, tool: p.call.tool, lines: scan.quarantined.map((l) => l.slice(0, 240)) });
       }
-      this.cache.set(key, receipt);
+      this.cache.set(p.key, receipt);
       await this.emit({
         type: "tool.result",
         agent,
-        callId,
-        tool: call.tool,
+        callId: p.callId,
+        tool: p.call.tool,
         receiptId: receipt.id,
         output: receipt.output,
         lines: receipt.output.split("\n").length,
         durationMs: receipt.durationMs,
-        attempts,
+        attempts: outcome.attempts,
         quarantined: receipt.quarantined,
         cached: false,
       });
-      return receipt;
-    } catch (e) {
-      return fail(errorMessage(e));
     }
   }
 
-  private async executeCalls(agent: AgentName, calls: ToolCall[]): Promise<void> {
-    await mapLimit(calls, this.cfg.toolConcurrency, (c) => this.callTool(agent, c));
+  private async toolError(agent: AgentName, callId: string, call: ToolCall, error: string): Promise<void> {
+    this.stats.toolErrors++;
+    await this.emit({ type: "tool.error", agent, callId, tool: call.tool, error });
   }
 
   private compact() {

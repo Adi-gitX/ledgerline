@@ -46,6 +46,8 @@ I built this for the Zyrelyx Global AI Hackathon in December 2026.
 | Guardian | **no** | Policy engine: destructive pattern blocklist, read-only command allowlist, approval gates, replica caps |
 | Reporter | **no** | Builds the report and postmortem markdown from verified findings and policy output only |
 
+Tool calls inside a wave run in parallel, but results are committed to the ledger and the event stream in call order, so the same incident always produces the same trace (timings aside). There is a test for that.
+
 The split is deliberate. Models do the open-ended parts (what to look at, what it might mean, what to do). Everything that decides what is true or what is safe is plain code that can be unit tested.
 
 ### What the verifier checks
