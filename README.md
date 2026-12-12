@@ -8,6 +8,8 @@ So I built Ledgerline around one rule: **an agent can only claim what it can quo
 
 I built this for the Zyrelyx Global AI Hackathon in December 2026.
 
+**Live demo:** https://ledgerline.adityakammati-workspace.workers.dev (Cloudflare Workers, with runs and approvals persisted in a Workers KV namespace bound as `RUNS`). It runs in simulation mode by default; open Settings to use your own OpenAI-compatible key. MCP endpoint: `https://ledgerline.adityakammati-workspace.workers.dev/mcp`.
+
 ## What you see in the demo
 
 The app opens on an **Overview** in a light dashboard style (a dark theme is one click away under Appearance). Every figure on it comes from runs this browser has stored: four figure cards (runs, root causes verified, claims not verified, tool budget), an animated **evidence per run** chart with one stacked bar per run (receipts, retries and claims that did not verify, over the tool budget), a **tool hub** whose flow lines show which of the six tools the latest run called, and a card for each of the seven agents.
@@ -166,6 +168,8 @@ Add it to an MCP client (Claude Code, Cursor and others accept this shape):
 { "mcpServers": { "ledgerline": { "type": "http", "url": "http://localhost:8787/mcp" } } }
 ```
 
+To use the live deployment instead, set the URL to `https://ledgerline.adityakammati-workspace.workers.dev/mcp`.
+
 Or explore it with the inspector: `npx @modelcontextprotocol/inspector`, transport "Streamable HTTP", URL `http://localhost:8787/mcp`.
 
 Raw JSON-RPC works too:
@@ -249,7 +253,7 @@ npm run e2e -- http://127.0.0.1:8787   # or point the same checks at any running
 
 The Vitest suite (167 tests) covers the resilience primitives (retry math, Retry-After, timeouts, breaker state transitions, token bucket, bounded concurrency), the receipt ledger, injection guard and policy engine, every tool, the verifier rules, end-to-end runs on all three scenarios, each injected fault, determinism across runs, inconclusive runs, tool budgets, caching and client aborts. It also covers the OpenAI-compatible adapter against a mocked fetch, the HTTP API and SSE stream, incident ingestion (every log, deploy and metric format, limits, injection, refusal without timestamps), the run store and audit chain (tampering, concurrency, 404 and 409 paths, LRU and TTL), BYOK validation and redaction, the MCP endpoint including the official SDK client, the generated crawler files, page metadata and opt-in analytics rules, and the UI's run reducer, timeline, tool-budget meter, metric parser, SSE parser, and the verdicts, receipt provenance and trace categories the evidence views read.
 
-`npm run e2e` exercises a real server end to end: the SSE stream, a pasted incident, list and detail, an approval, the 409 on a blocked action, MCP initialize, tools/list and tools/call, and BYOK rejection. The same script passes against `npx wrangler dev`, which runs the Workers runtime locally.
+`npm run e2e` exercises a real server end to end: the SSE stream, a pasted incident, list and detail, an approval, the 409 on a blocked action, MCP initialize, tools/list and tools/call, and BYOK rejection. The same script passes against `npx wrangler dev`, which runs the Workers runtime locally, and against the production Worker: `npm run e2e -- https://ledgerline.adityakammati-workspace.workers.dev` passed 13 of 13 checks on December 12, 2026 with the `RUNS` KV namespace bound.
 
 ## Deploy to Cloudflare Workers
 
@@ -271,7 +275,7 @@ To keep runs and approvals across isolates, create a KV namespace and add the bi
 npx wrangler kv namespace create RUNS
 ```
 
-Without it, each isolate keeps its own bounded memory store, so a shared run link can 404 if a later request lands on a different isolate.
+Without it, each isolate keeps its own bounded memory store, so a shared run link can 404 if a later request lands on a different isolate. The live deployment at https://ledgerline.adityakammati-workspace.workers.dev has this binding in `wrangler.toml`, and `/api/config` reports `store: kv`.
 
 ### Optional: privacy-first analytics
 

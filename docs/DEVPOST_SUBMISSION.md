@@ -4,6 +4,8 @@ Multi-agent incident triage where every claim has to show its receipt.
 
 Author: Adithya Kammati. Source: https://github.com/Adi-gitX/ledgerline
 
+Live demo: https://ledgerline.adityakammati-workspace.workers.dev (Cloudflare Workers, runs and approvals stored in Workers KV). MCP endpoint: https://ledgerline.adityakammati-workspace.workers.dev/mcp
+
 ## Inspiration
 
 The first twenty minutes of an outage are spent answering one question: what changed? LLM agents are good at that kind of digging, but an agent that says "the root cause is X" without showing where it saw X is dangerous during an incident, because people act on it. I wanted an agent system I would actually let near production, which meant the parts that decide what is true and what is safe could not be a model.
@@ -60,7 +62,7 @@ Visitors can **bring their own key** for any OpenAI-compatible provider. The key
 ## Accomplishments
 
 - 167 Vitest tests, including the hallucinated-citation recovery, tampered audit chains, concurrent decisions, every ingestion format, BYOK redaction and MCP interop with the official SDK client.
-- 13 live end-to-end checks (`npm run e2e`) that pass against both the Node server and `wrangler dev`.
+- 13 live end-to-end checks (`npm run e2e`) that pass against the Node server, `wrangler dev`, and the production Worker at https://ledgerline.adityakammati-workspace.workers.dev (13 of 13 on December 12, 2026, with the `RUNS` KV namespace bound).
 - Worker bundle of 984 KiB (179 KiB gzipped) per `wrangler deploy --dry-run`, most of it Zod 4 and its message locales; `npm audit` reports no vulnerabilities. The UI ships 134 KB of JavaScript (47 KB gzipped) and 78 KB of CSS (18 KB gzipped), and loads the 179 KB gzipped ECharts chunk after first paint.
 - No number on the page is invented: counters match the report's own stats (tested), sparklines are parsed from receipt text, the evidence meter counts budget slots from events (a refused call is flagged as not spending one), and the timeline uses the server's clock.
 
@@ -97,6 +99,8 @@ npx wrangler login
 npx wrangler deploy
 npx wrangler kv namespace create RUNS   # optional, shares runs across isolates
 ```
+
+The live deployment at https://ledgerline.adityakammati-workspace.workers.dev uses this setup with the `RUNS` binding in `wrangler.toml`, and runs in simulation mode unless a visitor brings their own key.
 
 Connect an MCP client:
 

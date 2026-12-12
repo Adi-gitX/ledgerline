@@ -28,3 +28,7 @@ CF_WEB_ANALYTICS_TOKEN = ""
 #   [[kv_namespaces]]
 #   binding = "RUNS"
 #   id = "<the id wrangler printed>"
+
+[[kv_namespaces]]
+binding = "RUNS"
+id = "089a345c487f4bfb9470093df12bd37b"
