@@ -192,6 +192,14 @@ interface DraftDeploy {
   diff: string[];
 }
 
+/** A timestamp somewhere inside a note ("d-7 2026-12-12T09:58:00Z orders ..."), with the rest of the line kept around it. */
+function embeddedTs(line: string): { ts: string; rest: string } | null {
+  const at = line.search(/\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/);
+  if (at <= 0) return null;
+  const found = parseLeadingTs(line.slice(at));
+  return found ? { ts: found.ts, rest: `${line.slice(0, at).trimEnd()} ${found.rest.trimStart()}` } : null;
+}
+
 export function parseDeployNotes(text: string, primary: string, known: ReadonlySet<string>): { deploys: DraftDeploy[]; warnings: string[] } {
   const deploys: DraftDeploy[] = [];
   const warnings: string[] = [];
@@ -217,7 +225,7 @@ export function parseDeployNotes(text: string, primary: string, known: ReadonlyS
         continue;
       }
     }
-    const lead = parseLeadingTs(line.trim());
+    const lead = parseLeadingTs(line.trim()) ?? embeddedTs(line.trim());
     if (!lead) {
       warnings.push(`deploy note line without a timestamp was ignored: ${line.trim().slice(0, 80)}`);
       continue;

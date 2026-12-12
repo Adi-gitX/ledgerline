@@ -98,6 +98,19 @@ describe("deploy notes", () => {
     expect(warnings).toHaveLength(2);
   });
 
+  it("finds a timestamp that is not at the start of a deploy note", () => {
+    const { deploys, warnings } = parseDeployNotes(
+      ["d-7 2026-12-12T09:58:00Z orders lee a71c0de: tune redis client pool", "+ REDIS_POOL_SIZE=4", "release 4.2 went out at 2026-12-12 10:30 by sam"].join("\n"),
+      "orders",
+      new Set(["orders"]),
+    );
+    expect(warnings).toEqual([]);
+    expect(deploys).toEqual([
+      { id: "d-7", service: "orders", ts: "2026-12-12T09:58:00Z", author: "unknown", commit: "a71c0de", message: "tune redis client pool", diff: ["+ REDIS_POOL_SIZE=4"] },
+      { service: "orders", ts: "2026-12-12T10:30:00Z", author: "sam", commit: "unknown", message: "release 4.2 went out at by sam", diff: [] },
+    ]);
+  });
+
   it("assigns missing ids in time order without colliding with given ones", async () => {
     const { scenario, summary } = await ingestIncident({
       ...base,
