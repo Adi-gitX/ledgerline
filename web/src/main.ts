@@ -10,6 +10,7 @@ import { hydrateIcons, icon, type IconName } from "./icons";
 import { initInspector, setInspectorTab } from "./inspector";
 import { filterLedger, focusReceipt, ledgerCounts, renderLedger, resetLedger } from "./ledger";
 import { AGENT_ORDER, applyEvent, createView, type RunView } from "./model";
+import { analyticsNote, startAnalytics } from "./analytics";
 import { renderDocs } from "./docs";
 import { FAULT_INFO } from "./faults";
 import { initOverview, overviewRunId, renderOverview, setOverviewRuns } from "./overview";
@@ -642,8 +643,10 @@ async function init(): Promise<void> {
     renderByok(config.byok.allowedHosts, config.byok.anyPublicHost);
     renderMode();
     renderDocs(config, scenarios, () => setView("settings"));
+    $("#privacy-note").textContent = analyticsNote(startAnalytics(config));
     void refreshRuns();
   } catch {
+    $("#privacy-note").textContent = "The server did not answer, so no analytics were loaded.";
     renderDocs(null, [], () => setView("settings"));
     $("#mode").replaceChildren(icon("warn", 14), "API unreachable");
     $("#mode").className = "mode err";

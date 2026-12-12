@@ -12,6 +12,7 @@ import { SimulationReasoner } from "../core/sim";
 import { ownerHashOf, type RunSource, type RunStore } from "../core/store";
 import { type Fault, FAULTS, type IngestSummary, type Reasoner, type RunEvent } from "../core/types";
 import { allowedHosts, makeRedactor, readByok, redactDeep } from "./byok";
+import { analyticsFromEnv } from "./analytics";
 import { registerDiscovery } from "./discovery";
 import { registerMcp, type TriageOutcome } from "./mcp";
 import { launchRun, publicRecord, receiptsOf, RUN_ID_RE, StoreResolver } from "./runs";
@@ -107,7 +108,7 @@ export const DecisionSchema = z.object({
     .trim()
     .min(1, "operator is required")
     .max(80)
-    .regex(/^[^\p{Cc}]+$/u, "operator must not contain control characters"),
+    .regex(/^[^\p{Cc}]*$/u, "operator must not contain control characters"),
   note: z.string().trim().max(500).default(""),
 });
 
@@ -234,7 +235,16 @@ export function createApp(opts: AppOptions = {}) {
   app.get("/api/config", (c) => {
     const r = factory(env<EnvLike>(c));
     const hosts = allowedHosts(env<EnvLike>(c));
-    return c.json({ mode: r.mode, model: r.model, faults: FAULTS, version: VERSION, store: storeOf(c).kind, limits: INCIDENT_LIMITS, byok: { allowedHosts: hosts.hosts, anyPublicHost: hosts.any } });
+    return c.json({
+      mode: r.mode,
+      model: r.model,
+      faults: FAULTS,
+      version: VERSION,
+      store: storeOf(c).kind,
+      limits: INCIDENT_LIMITS,
+      byok: { allowedHosts: hosts.hosts, anyPublicHost: hosts.any },
+      analytics: analyticsFromEnv(env<EnvLike>(c)),
+    });
   });
 
   app.get("/api/scenarios", (c) =>

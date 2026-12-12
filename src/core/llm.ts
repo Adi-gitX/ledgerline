@@ -65,4 +65,6 @@ export interface EnvLike extends Record<string, unknown> {
   LLM_MODEL?: string;
   /** Comma separated extra hosts allowed for BYOK base URLs; "*" allows any public host. */
   BYOK_ALLOWED_HOSTS?: string;
+  /** Optional Cloudflare Web Analytics site token. Unset or malformed means no analytics. */
+  CF_WEB_ANALYTICS_TOKEN?: string;
 }

@@ -191,6 +191,7 @@ function sections(cfg: AppConfig | null, scenarios: ScenarioInfo[], openSettings
               : " The server did not answer.",
           ),
           p("Use your own OpenAI-compatible key from Settings. It stays in this tab's memory, is sent only with runs you start, and is redacted from every event; the server records only that a run used one."),
+          p("Analytics are off unless the deployment sets a Cloudflare Web Analytics token. When on, the cookieless beacon counts page loads only: it is never loaded on run links, never told about navigation inside the app, and skipped when your browser asks not to be tracked. Settings says which applies to you."),
           settings,
         ];
       },

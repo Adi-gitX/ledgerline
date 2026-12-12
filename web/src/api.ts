@@ -18,6 +18,8 @@ export interface AppConfig {
   store: "memory" | "kv";
   limits: { bodyBytes: number; logsBytes: number; metricsBytes: number; deployNotesBytes: number; runbookBytes: number; reportMax: number; titleMax: number };
   byok: { allowedHosts: string[]; anyPublicHost: boolean };
+  /** Present only when the deployment sets a Cloudflare Web Analytics site token. */
+  analytics: { provider: "cloudflare"; token: string } | null;
 }
 
 export type PublicRun = Omit<RunRecord, "ownerHash">;

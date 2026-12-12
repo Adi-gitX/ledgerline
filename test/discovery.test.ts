@@ -52,7 +52,7 @@ describe("crawler and language model files", () => {
   });
 
   it("uses no em-dashes in any generated file", async () => {
-    for (const path of DISCOVERY_PATHS) expect(await (await get(path)).text()).not.toContain("—");
+    for (const path of DISCOVERY_PATHS) expect(await (await get(path)).text()).not.toContain("\u2014");
   });
 
   it("routes every generated file to the worker on Cloudflare, where static assets would otherwise answer first", () => {

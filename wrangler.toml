@@ -17,6 +17,9 @@ LLM_MODEL = "gpt-4o-mini"
 BYOK_ALLOWED_HOSTS = ""
 # Browser origins allowed to call /mcp (same-origin and non-browser clients are always allowed).
 MCP_ALLOWED_ORIGINS = ""
+# Optional: a Cloudflare Web Analytics site token (dashboard, Web Analytics, Add a site, manual JS
+# snippet). Cookieless; the UI loads the beacon only when this is set. Empty means no analytics.
+CF_WEB_ANALYTICS_TOKEN = ""
 
 # Optional: share runs and approvals across isolates with Workers KV.
 # Without it, runs live in a bounded per-isolate memory store.

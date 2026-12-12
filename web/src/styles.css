@@ -5506,3 +5506,9 @@ mark {
   border-radius: 4px;
   background: var(--hub-plate, var(--frame));
 }
+
+.settings-side {
+  display: grid;
+  gap: var(--s4);
+  min-width: 0;
+}
