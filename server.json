@@ -1,0 +1,18 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.Adi-gitX/ledgerline",
+  "title": "Ledgerline",
+  "description": "Incident triage agents where every claim must cite a SHA-256 verified tool receipt.",
+  "version": "0.2.0",
+  "websiteUrl": "https://ledgerline.adityakammati-workspace.workers.dev",
+  "repository": {
+    "url": "https://github.com/Adi-gitX/ledgerline",
+    "source": "github"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://ledgerline.adityakammati-workspace.workers.dev/mcp"
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "version": "v1.1.1",
+  "entity": {
+    "type": "individual",
+    "role": "owner",
+    "name": "Adithya Kammati",
+    "email": "adityakammati.workspace@gmail.com",
+    "description": "Computer Science and AI undergraduate at Newton School of Technology, Rishihood University, based in India. I build open-source developer and security tooling around AI agents and MCP, and I maintain Ledgerline.",
+    "webpageUrl": {
+      "url": "https://github.com/Adi-gitX"
+    }
+  },
+  "projects": [
+    {
+      "guid": "ledgerline",
+      "name": "Ledgerline",
+      "description": "Ledgerline is an open-source incident triage system where seven agents investigate a production incident, and every claim they make has to quote a tool receipt whose SHA-256 hash is checked before it reaches the report. Risky remediation steps go through a hash-chained approval log, pasted incident text is scanned and quarantined for prompt injection, and the same verifier is exposed as a Streamable HTTP MCP server. It runs on Node.js locally or on Cloudflare Workers. Live demo: https://ledgerline.adityakammati-workspace.workers.dev",
+      "webpageUrl": {
+        "url": "https://github.com/Adi-gitX/ledgerline"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/Adi-gitX/ledgerline"
+      },
+      "licenses": [
+        "spdx:MIT"
+      ],
+      "tags": [
+        "artificial-intelligence",
+        "security",
+        "devops",
+        "developer-tools",
+        "cloud"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "bank-transfer",
+        "type": "bank",
+        "address": "Indian bank account in the maintainer's name",
+        "description": "Account details are shared by email after a grant or sponsorship is agreed. International wires in USD are fine."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "core-hardening",
+        "status": "active",
+        "name": "Milestone 1: core hardening (Jan to Mar 2027)",
+        "description": "Publish an npm package with a stdio transport next to the hosted Streamable HTTP endpoint, add MCP spec conformance tests, make the receipt and run store pluggable (Workers KV, D1, SQLite), and write a threat model and full API docs.",
+        "amount": 250000,
+        "currency": "INR",
+        "frequency": "one-time",
+        "channels": [
+          "bank-transfer"
+        ]
+      },
+      {
+        "guid": "real-integrations",
+        "status": "active",
+        "name": "Milestone 2: real data sources (Apr to Jun 2027)",
+        "description": "Read-only connectors for Prometheus, Loki, GitHub Actions and PagerDuty webhooks, each producing hashed receipts, plus a replay mode that re-runs a past incident and shows which claims still verify.",
+        "amount": 250000,
+        "currency": "INR",
+        "frequency": "one-time",
+        "channels": [
+          "bank-transfer"
+        ]
+      },
+      {
+        "guid": "audit-scenarios",
+        "status": "active",
+        "name": "Milestone 3: open audit scenarios (Jul to Sep 2027)",
+        "description": "A public library of at least 30 hostile incident scenarios (prompt injection, forged approvals, conflicting metrics), a GitHub Action that runs them in CI, and a written report on how common agent setups fail them.",
+        "amount": 200000,
+        "currency": "INR",
+        "frequency": "one-time",
+        "channels": [
+          "bank-transfer"
+        ]
+      },
+      {
+        "guid": "infra",
+        "status": "active",
+        "name": "Hosting and test credits",
+        "description": "Cloudflare Workers paid plan, KV storage, and LLM API credits for running the public demo and the end-to-end test suite.",
+        "amount": 3000,
+        "currency": "INR",
+        "frequency": "monthly",
+        "channels": [
+          "bank-transfer"
+        ]
+      }
+    ]
+  }
+}
