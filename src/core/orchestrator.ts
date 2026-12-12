@@ -303,7 +303,7 @@ class IncidentRun {
         continue;
       }
       if (!outcome.ok) {
-        await this.toolError(agent, p.callId, p.call, outcome.error);
+        await this.toolError(agent, p.callId, p.call, outcome.error, true);
         continue;
       }
       const scan = scanForInjection(outcome.raw);
@@ -338,9 +338,10 @@ class IncidentRun {
     }
   }
 
-  private async toolError(agent: AgentName, callId: string, call: ToolCall, error: string): Promise<void> {
+  /** spent: the call executed and used a slot of the tool budget before failing. */
+  private async toolError(agent: AgentName, callId: string, call: ToolCall, error: string, spent = false): Promise<void> {
     this.stats.toolErrors++;
-    await this.emit({ type: "tool.error", agent, callId, tool: call.tool, error });
+    await this.emit({ type: "tool.error", agent, callId, tool: call.tool, error, spent });
   }
 
   private compact() {
@@ -386,7 +387,7 @@ class IncidentRun {
   async execute(): Promise<RunResult> {
     const { scenario } = this.o;
     try {
-      await this.emit({ type: "run.started", runId: this.runId, mode: this.reasoner.mode, model: this.reasoner.model, scenarioId: scenario.id, title: scenario.title, faults: [...this.faults] });
+      await this.emit({ type: "run.started", runId: this.runId, mode: this.reasoner.mode, model: this.reasoner.model, scenarioId: scenario.id, title: scenario.title, faults: [...this.faults], toolBudget: this.cfg.maxToolCalls });
       if (this.o.ingest) {
         await this.emit({ type: "ingest.summary", summary: this.o.ingest });
         for (const q of this.o.ingest.quarantined) await this.emit({ type: "guard.input_quarantine", field: q.field, lines: q.lines });

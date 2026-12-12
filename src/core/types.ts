@@ -282,7 +282,17 @@ export interface IngestSummary {
 }
 
 export type RunEventBody =
-  | { type: "run.started"; runId: string; mode: Mode; model: string; scenarioId: string; title: string; faults: Fault[] }
+  | {
+      type: "run.started";
+      runId: string;
+      mode: Mode;
+      model: string;
+      scenarioId: string;
+      title: string;
+      faults: Fault[];
+      /** Maximum executed tool calls for this run. Absent on runs stored before it was recorded. */
+      toolBudget?: number;
+    }
   | { type: "ingest.summary"; summary: IngestSummary }
   | { type: "guard.input_quarantine"; field: "title" | "report"; lines: string[] }
   | { type: "agent.started"; agent: AgentName; note: string; round?: number }
@@ -303,7 +313,15 @@ export type RunEventBody =
       quarantined: number;
       cached: boolean;
     }
-  | { type: "tool.error"; agent: AgentName; callId: string; tool: ToolName; error: string }
+  | {
+      type: "tool.error";
+      agent: AgentName;
+      callId: string;
+      tool: ToolName;
+      error: string;
+      /** True when the call executed (and used a budget slot) before failing; false when it was refused up front. */
+      spent?: boolean;
+    }
   | { type: "retry"; scope: "tool" | "model"; label: string; attempt: number; delayMs: number; error: string }
   | { type: "model.repair"; agent: AgentName; task: TaskName; attempt: number; feedback: string }
   | { type: "guard.quarantine"; receiptId: string; tool: ToolName; lines: string[] }

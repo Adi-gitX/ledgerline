@@ -142,6 +142,9 @@ describe("robustness", () => {
     const r = await runIncident({ scenario: SCENARIOS[0]!, reasoner: new SimulationReasoner(), maxToolCalls: 3, ...fast });
     expect(r.report?.stats.toolCalls).toBe(3);
     expect(r.events.some((e) => e.type === "tool.error" && e.error.includes("budget"))).toBe(true);
+    // The budget travels with the run, and a refused call is marked as not having spent a slot.
+    expect(r.events.find((e) => e.type === "run.started")).toMatchObject({ toolBudget: 3 });
+    for (const e of r.events) if (e.type === "tool.error" && e.error.includes("budget")) expect(e.spent).toBe(false);
   });
 
   it("serves repeated tool calls from the cache", async () => {
