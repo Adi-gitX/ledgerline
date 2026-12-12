@@ -12,6 +12,7 @@ import { SimulationReasoner } from "../core/sim";
 import { ownerHashOf, type RunSource, type RunStore } from "../core/store";
 import { type Fault, FAULTS, type IngestSummary, type Reasoner, type RunEvent } from "../core/types";
 import { allowedHosts, makeRedactor, readByok, redactDeep } from "./byok";
+import { registerDiscovery } from "./discovery";
 import { registerMcp, type TriageOutcome } from "./mcp";
 import { launchRun, publicRecord, receiptsOf, RUN_ID_RE, StoreResolver } from "./runs";
 
@@ -225,6 +226,8 @@ export function createApp(opts: AppOptions = {}) {
   };
   app.use("/api/*", securityHeaders);
   app.use("/mcp", securityHeaders);
+
+  registerDiscovery(app, VERSION);
 
   app.get("/api/health", (c) => c.json({ ok: true, service: "ledgerline", version: VERSION }));
 

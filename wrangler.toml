@@ -5,8 +5,8 @@ compatibility_date = "2026-12-01"
 [assets]
 directory = "./dist/client"
 not_found_handling = "single-page-application"
-# The API and the MCP endpoint must reach the worker; everything else is static.
-run_worker_first = ["/api/*", "/mcp"]
+# The API, the MCP endpoint and the generated crawler files must reach the worker; everything else is static.
+run_worker_first = ["/api/*", "/mcp", "/robots.txt", "/sitemap.xml", "/llms.txt", "/llms-full.txt"]
 
 # Optional: set these to switch from simulation mode to a live LLM.
 # wrangler secret put LLM_API_KEY
