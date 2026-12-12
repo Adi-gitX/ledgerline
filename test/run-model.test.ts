@@ -116,13 +116,13 @@ describe("UI run model (shared by live streaming and replay)", () => {
     expect(evidenceSummary({ budget: null, byTool: {}, cached: 1, failed: 0 })).toBe("1 answered from cache at no cost.");
   });
 
-  it("marks the active agent as warn when a run fails", () => {
+  it("marks the active agent as failed when a run fails", () => {
     const v = createView();
     applyEvent(v, { type: "run.started", runId: "r", scenarioId: "s", title: "t", mode: "simulation", model: "m", faults: [], at: "" } as never);
     applyEvent(v, { type: "agent.started", agent: "planner", note: "Planning" } as never);
     applyEvent(v, { type: "run.failed", error: "boom" } as never);
     expect(v.phase).toBe("failed");
-    expect(v.agents.planner).toBe("warn");
+    expect(v.agents.planner).toBe("failed");
     expect(v.error).toBe("boom");
     expect(graphLabel(createView())).toBe("Agent execution graph, idle.");
   });
