@@ -19,6 +19,9 @@ The app opens on an **Overview** in a light dashboard style (a dark theme is one
 5. **Approve or reject** each gated action (the bell and the Approvals item show how many wait). Approval takes two presses. Every decision is appended to a SHA-256 hash chain anchored to the receipt ledger, and the postmortem is re-rendered with who decided what.
 6. Open **Run history** to replay any run through the same view, or share its link. Search (Cmd or Ctrl K) finds incidents and stored runs.
 7. Optional: in **Settings**, use your own OpenAI-compatible key to run the same pipeline on a live model. The key stays in the tab's memory and is never stored or logged by the server.
+8. **Docs** explains the verification rule, the policy gate and each injectable failure, and gives copyable API and MCP commands that use the address you opened the app on.
+
+For crawlers and language models the server also generates `/robots.txt`, `/sitemap.xml`, `/llms.txt` and `/llms-full.txt` per request, from the request's own origin and from the same scenario, fault, tool and limit definitions the app runs, so they stay correct on any host. The page carries Open Graph tags, a web manifest and schema.org `SoftwareApplication` JSON-LD.
 
 Any MCP client (Claude Desktop, Claude Code, Cursor, MCP Inspector) can also call the triage pipeline and the verifier as tools at `/mcp`.
 
@@ -244,7 +247,7 @@ npm run e2e          # boots the Node server on a free port and runs live HTTP c
 npm run e2e -- http://127.0.0.1:8787   # or point the same checks at any running server
 ```
 
-The Vitest suite (151 tests) covers the resilience primitives (retry math, Retry-After, timeouts, breaker state transitions, token bucket, bounded concurrency), the receipt ledger, injection guard and policy engine, every tool, the verifier rules, end-to-end runs on all three scenarios, each injected fault, determinism across runs, inconclusive runs, tool budgets, caching and client aborts. It also covers the OpenAI-compatible adapter against a mocked fetch, the HTTP API and SSE stream, incident ingestion (every log, deploy and metric format, limits, injection, refusal without timestamps), the run store and audit chain (tampering, concurrency, 404 and 409 paths, LRU and TTL), BYOK validation and redaction, the MCP endpoint including the official SDK client, and the UI's run reducer, timeline, tool-budget meter, metric parser and SSE parser.
+The Vitest suite (164 tests) covers the resilience primitives (retry math, Retry-After, timeouts, breaker state transitions, token bucket, bounded concurrency), the receipt ledger, injection guard and policy engine, every tool, the verifier rules, end-to-end runs on all three scenarios, each injected fault, determinism across runs, inconclusive runs, tool budgets, caching and client aborts. It also covers the OpenAI-compatible adapter against a mocked fetch, the HTTP API and SSE stream, incident ingestion (every log, deploy and metric format, limits, injection, refusal without timestamps), the run store and audit chain (tampering, concurrency, 404 and 409 paths, LRU and TTL), BYOK validation and redaction, the MCP endpoint including the official SDK client, the generated crawler files and page metadata, and the UI's run reducer, timeline, tool-budget meter, metric parser, SSE parser, and the verdicts, receipt provenance and trace categories the evidence views read.
 
 `npm run e2e` exercises a real server end to end: the SSE stream, a pasted incident, list and detail, an approval, the 409 on a blocked action, MCP initialize, tools/list and tools/call, and BYOK rejection. The same script passes against `npx wrangler dev`, which runs the Workers runtime locally.
 
@@ -321,6 +324,7 @@ src/server/
   runs.ts          run launching, persistence and public records
   mcp.ts           MCP Streamable HTTP endpoint and tool definitions
   byok.ts          bring-your-own-key validation and secret redaction
+  discovery.ts     robots.txt, sitemap.xml, llms.txt and llms-full.txt, built per request
   node.ts          Node entry
 src/worker.ts      Cloudflare Workers entry
 web/src/           Vite + TypeScript UI, no framework; model.ts is the shared run reducer,

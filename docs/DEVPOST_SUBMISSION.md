@@ -30,7 +30,7 @@ Visitors can **bring their own key** for any OpenAI-compatible provider. The key
 - **Orchestrator** as an explicit state machine with bounded tool concurrency, per-call deadlines, retries with jittered backoff that honor Retry-After, a circuit breaker, a per-run tool cache and a tool budget. Results are committed in call order, so the same incident always produces the same trace.
 - **Run store** behind an interface: a bounded in-memory LRU (200 runs, 32 MB, 24 hour TTL) by default, Workers KV when a `RUNS` binding exists. Decisions on a run are serialized. Run ids are 128-bit capability tokens, and listing is scoped to an anonymous per-browser token of which only a hash is stored.
 - **MCP** implemented directly on Hono: stateless JSON-RPC over POST, protocol version negotiation, Origin checks, progress notifications over SSE, structured tool output. Interop is tested against the official `@modelcontextprotocol/sdk` client.
-- **UI** in plain TypeScript with no framework. Live streaming (SSE parsed over fetch, since custom bodies and BYOK headers rule out EventSource) and replay of stored runs both feed one DOM-free reducer, so a replay cannot drift from what was shown live. The reducer drives an SVG agent graph with the verifier's back-edge, a timeline of agent steps and real tool execution windows, metric sparklines parsed from receipt text, an evidence meter that fills one cell per executed tool call against the run budget (hover to light a tool, click to filter the ledger), and the approval table with its audit chain.
+- **UI** in plain TypeScript with no framework, in a light dashboard style with a dark theme option. Live streaming (SSE parsed over fetch, since custom bodies and BYOK headers rule out EventSource) and replay of stored runs both feed one DOM-free reducer, so a replay cannot drift from what was shown live. An overview reads every figure from stored runs: figure cards, an animated Apache ECharts chart of receipts, retries and claims not verified per run, a tool hub whose flow lines show which tools the latest run called, and a card per agent. The investigation view drives an SVG agent graph with the verifier's back-edge, a filterable trace, a timeline of agent steps and real tool execution windows, metric sparklines parsed from receipt text, an evidence meter that counts budget slots, and the approval list with its audit chain. A Docs page explains the verification rule, the policy gate and each injectable failure, with API and MCP commands built from the app's own address, and the server generates robots.txt, sitemap.xml, llms.txt and llms-full.txt from the code they describe.
 
 ## Architecture
 
@@ -59,9 +59,9 @@ Visitors can **bring their own key** for any OpenAI-compatible provider. The key
 
 ## Accomplishments
 
-- 151 Vitest tests, including the hallucinated-citation recovery, tampered audit chains, concurrent decisions, every ingestion format, BYOK redaction and MCP interop with the official SDK client.
+- 164 Vitest tests, including the hallucinated-citation recovery, tampered audit chains, concurrent decisions, every ingestion format, BYOK redaction and MCP interop with the official SDK client.
 - 13 live end-to-end checks (`npm run e2e`) that pass against both the Node server and `wrangler dev`.
-- Worker bundle of 329 KiB (77 KiB gzipped) per `wrangler deploy --dry-run`; the UI ships 54.3 KB of JavaScript and 32.7 KB of CSS before gzip.
+- Worker bundle of 338 KiB (80 KiB gzipped) per `wrangler deploy --dry-run`; the UI ships 133 KB of JavaScript (47 KB gzipped) and 78 KB of CSS (18 KB gzipped), and loads the 179 KB gzipped ECharts chunk after first paint.
 - No number on the page is invented: counters match the report's own stats (tested), sparklines are parsed from receipt text, the evidence meter counts budget slots from events (a refused call is flagged as not spending one), and the timeline uses the server's clock.
 
 ## What I learned
@@ -76,7 +76,7 @@ Splitting "what might be true" from "what is true" is the useful line for agent 
 
 ## Built with
 
-TypeScript, Hono, Zod, Vite, Vitest, Cloudflare Workers, Workers KV, Model Context Protocol, Server-Sent Events, Web Crypto. Visual design references (not dependencies, no code copied): affectUI, BoardUI, transitions.dev, libraries.dev, Kobra, Evil Charts, Bencho; the polish pass followed the Hallmark design skill (MIT).
+TypeScript, Hono, Zod, Vite, Vitest, Cloudflare Workers, Workers KV, Model Context Protocol, Server-Sent Events, Web Crypto. Apache ECharts and CountUp.js for the overview's charts and figures. Visual design references (not dependencies, no code copied): a dashboard concept video for the current light layout, affectUI, BoardUI, transitions.dev, libraries.dev, Kobra, Evil Charts, Bencho; the polish pass followed the Hallmark design skill (MIT).
 
 ## Run it
 
