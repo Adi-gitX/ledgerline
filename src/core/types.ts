@@ -297,6 +297,8 @@ export type RunEventBody =
       output: string;
       lines: number;
       durationMs: number;
+      /** When execution began, in ms since the run started (results are emitted later, in call order). Absent for cache hits. */
+      startT?: number;
       attempts: number;
       quarantined: number;
       cached: boolean;

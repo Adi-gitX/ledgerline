@@ -254,7 +254,7 @@ class IncidentRun {
       prepared.push({ call, callId, key, duplicate: false, args: args.data });
     }
 
-    type Outcome = { ok: true; raw: string; attempts: number; durationMs: number } | { ok: false; error: string };
+    type Outcome = { ok: true; raw: string; attempts: number; durationMs: number; startT: number } | { ok: false; error: string };
     const outcomes = await mapLimit(prepared, this.cfg.toolConcurrency, async (p): Promise<Outcome | null> => {
       if (p.duplicate) return null;
       const spec = TOOLS[p.call.tool];
@@ -283,7 +283,7 @@ class IncidentRun {
             },
           },
         );
-        return { ok: true, raw, attempts, durationMs: Date.now() - t0 };
+        return { ok: true, raw, attempts, durationMs: Date.now() - t0, startT: t0 - this.started };
       } catch (e) {
         return { ok: false, error: errorMessage(e) };
       }
@@ -330,6 +330,7 @@ class IncidentRun {
         output: receipt.output,
         lines: receipt.output.split("\n").length,
         durationMs: receipt.durationMs,
+        startT: outcome.startT,
         attempts: outcome.attempts,
         quarantined: receipt.quarantined,
         cached: false,

@@ -46,7 +46,7 @@ describe("simulation mode end to end", () => {
   });
 
   it("is deterministic apart from timing fields", async () => {
-    const strip = (events: RunEvent[]) => JSON.stringify(events, (k, v) => (["t", "durationMs", "runId", "markdown"].includes(k) ? undefined : v));
+    const strip = (events: RunEvent[]) => JSON.stringify(events, (k, v) => (["t", "durationMs", "startT", "runId", "markdown"].includes(k) ? undefined : v));
     const a = await run("checkout-5xx");
     const b = await run("checkout-5xx");
     expect(strip(a.events)).toBe(strip(b.events));

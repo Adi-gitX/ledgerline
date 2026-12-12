@@ -31,6 +31,34 @@ export interface ReceiptView {
   quarantined: number;
 }
 
+/** Wall-clock spans for the timeline view, in ms since the run started (the event's t). */
+export interface AgentSpan {
+  agent: AgentName;
+  round?: number;
+  start: number;
+  end: number | null;
+}
+export interface ToolSpan {
+  tool: string;
+  receiptId: string;
+  start: number;
+  end: number;
+  cached: boolean;
+  attempts: number;
+}
+export interface TimelineMark {
+  t: number;
+  tone: "warn" | "bad";
+  label: string;
+}
+export interface Timeline {
+  agents: AgentSpan[];
+  tools: ToolSpan[];
+  marks: TimelineMark[];
+  /** Latest event time seen; the full run length once it has finished. */
+  elapsed: number;
+}
+
 export interface Counters {
   tools: number;
   cached: number;
@@ -70,6 +98,7 @@ export interface RunView {
   ingest: IngestSummary | null;
   report: Report | null;
   error: string | null;
+  timeline: Timeline;
 }
 
 const perAgent = <T>(v: T): Record<AgentName, T> => Object.fromEntries(AGENT_ORDER.map((a) => [a, v])) as Record<AgentName, T>;
@@ -101,6 +130,7 @@ export function createView(): RunView {
     ingest: null,
     report: null,
     error: null,
+    timeline: { agents: [], tools: [], marks: [], elapsed: 0 },
   };
 }
 
@@ -118,6 +148,7 @@ function activate(v: RunView, agent: AgentName): void {
 /** Applies one event. Mutates and returns the view (callers re-render from it). */
 export function applyEvent(v: RunView, e: RunEvent): RunView {
   const add = (entry: TraceEntry) => v.entries.push(entry);
+  trackTimeline(v.timeline, e);
   switch (e.type) {
     case "run.started":
       Object.assign(v, { runId: e.runId, title: e.title, scenarioId: e.scenarioId, mode: e.mode, model: e.model, faults: e.faults, phase: "running" });
@@ -229,6 +260,44 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
       break;
   }
   return v;
+}
+
+function trackTimeline(tl: Timeline, e: RunEvent): void {
+  const t = typeof e.t === "number" ? e.t : tl.elapsed;
+  tl.elapsed = Math.max(tl.elapsed, t);
+  const open = tl.agents.at(-1);
+  const close = () => {
+    if (open && open.end === null) open.end = t;
+  };
+  switch (e.type) {
+    case "agent.started":
+      close();
+      tl.agents.push({ agent: e.agent, ...(e.round ? { round: e.round } : {}), start: t, end: null });
+      break;
+    case "tool.result":
+      if (e.cached || e.startT === undefined) tl.tools.push({ tool: e.tool, receiptId: e.receiptId, start: t, end: t, cached: e.cached, attempts: e.attempts });
+      else tl.tools.push({ tool: e.tool, receiptId: e.receiptId, start: e.startT, end: e.startT + e.durationMs, cached: false, attempts: e.attempts });
+      break;
+    case "tool.error":
+      tl.marks.push({ t, tone: "bad", label: `${e.tool} failed` });
+      break;
+    case "retry":
+      tl.marks.push({ t, tone: "warn", label: `${e.scope} retry ${e.label}` });
+      break;
+    case "model.repair":
+      tl.marks.push({ t, tone: "warn", label: `schema repair ${e.task}` });
+      break;
+    case "verify.result":
+      if (e.status === "rejected") tl.marks.push({ t, tone: "bad", label: `${e.hypothesisId} rejected` });
+      break;
+    case "policy.decision":
+      if (e.decision === "blocked") tl.marks.push({ t, tone: "bad", label: `blocked ${e.action.kind}` });
+      break;
+    case "run.completed":
+    case "run.failed":
+      close();
+      break;
+  }
 }
 
 export function replay(events: readonly RunEvent[]): RunView {

@@ -53,6 +53,25 @@ describe("UI run model (shared by live streaming and replay)", () => {
     expect(graphLabel(v)).toContain("Run complete.");
   });
 
+  it("builds a timeline from the server clock, with real tool execution windows", async () => {
+    const r = await makeRecord("checkout-5xx", ["tool_timeout", "hallucinated_citation"]);
+    const tl = replay(r.events).timeline;
+    expect(tl.agents.map((a) => a.agent)).toEqual(ofType(r.events, "agent.started").map((e) => e.agent));
+    for (const a of tl.agents) {
+      expect(a.end).not.toBeNull();
+      expect(a.end!).toBeGreaterThanOrEqual(a.start);
+    }
+    expect(tl.tools).toHaveLength(ofType(r.events, "tool.result").length);
+    for (const t of tl.tools) expect(t.end).toBeGreaterThanOrEqual(t.start);
+    // The hung metric query is retried, and its bar covers the timeout plus the backoff.
+    const retried = tl.tools.find((t) => t.attempts > 1)!;
+    expect(retried.tool).toBe("query_metric");
+    expect(retried.end - retried.start).toBeGreaterThanOrEqual(fast.toolTimeoutMs);
+    expect(tl.marks.some((m) => m.tone === "warn" && m.label.includes("retry"))).toBe(true);
+    expect(tl.marks.some((m) => m.tone === "bad" && m.label.includes("rejected"))).toBe(true);
+    expect(tl.elapsed).toBe(r.events.at(-1)!.t);
+  });
+
   it("marks the active agent as warn when a run fails", () => {
     const v = createView();
     applyEvent(v, { type: "run.started", runId: "r", scenarioId: "s", title: "t", mode: "simulation", model: "m", faults: [], at: "" } as never);
