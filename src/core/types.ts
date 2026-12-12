@@ -259,6 +259,26 @@ export interface Report {
   markdown: string;
 }
 
+/** What ingestion did to a pasted incident. Every inference and assigned label is counted, never hidden. */
+export interface IngestSummary {
+  scenarioId: string;
+  service: string;
+  serviceSource: string;
+  startedAt: string;
+  startedAtSource: string;
+  logEntries: number;
+  continuationLines: number;
+  inheritedTimestamps: number;
+  inferredLevels: number;
+  deploys: number;
+  assignedDeployIds: string[];
+  metricSeries: number;
+  metricPoints: number;
+  runbook: boolean;
+  quarantined: { field: "title" | "report"; lines: string[] }[];
+  warnings: string[];
+}
+
 export type RunEventBody =
   | { type: "run.started"; runId: string; mode: Mode; model: string; scenarioId: string; title: string; faults: Fault[] }
   | { type: "agent.started"; agent: AgentName; note: string; round?: number }
