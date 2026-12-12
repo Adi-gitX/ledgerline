@@ -10,17 +10,25 @@ I built this for the Zyrelyx Global AI Hackathon in December 2026.
 
 ## What you see in the demo
 
-1. Pick one of three incidents (checkout 5xx after a deploy, search latency from an upstream rate limit, auth pods getting OOMKilled with a prompt injection hidden in the logs).
+1. Pick one of three bundled incidents (checkout 5xx after a deploy, search latency from an upstream rate limit, auth pods getting OOMKilled with a prompt injection hidden in the logs), or switch to **Paste your own** and drop in real logs, deploy notes and metrics. **Load sample production crash** fills the form with a realistic Redis pool outage if you want to see it first.
 2. Optionally toggle failure injections: a hallucinated citation, malformed model JSON, a hanging tool, a provider 429, or an unsafe remediation suggestion.
-3. Press Run and watch seven agents work in a live trace: tool calls, receipts, retries, schema repairs, verifier verdicts and policy decisions all stream in over SSE.
-4. Click any citation in the final report to jump to the exact line in the receipt it came from.
+3. Press Run and watch the **agent execution graph** light up while the trace streams over SSE: tool calls, receipts, retries, schema repairs, verifier verdicts and policy decisions. When the verifier rejects a claim, the back-edge to the analyst lights up and the second round is labeled. Switch to **Timeline** to see every agent step and tool call on the server's clock, with timeouts and retry backoff visible as real durations.
+4. Click any citation in the report to jump to the exact line in the receipt it came from. Metric receipts carry a sparkline drawn from the series the agents actually saw.
+5. **Approve or reject** each gated action. Every decision is appended to a SHA-256 hash chain anchored to the receipt ledger, and the postmortem is re-rendered with who decided what.
+6. Open **Recent runs** to replay any run through the same view, or share its link.
+7. Optional: open **Live LLM (bring your own key)** to run the same pipeline on your own OpenAI-compatible key. The key stays in the tab's memory and is never stored or logged by the server.
+
+Any MCP client (Claude Desktop, Claude Code, Cursor, MCP Inspector) can also call the triage pipeline and the verifier as tools at `/mcp`.
 
 ## Architecture
 
 ```
-             incident report
-                    |
-                    v
+  bundled scenario                 pasted incident (POST /api/runs/custom)
+        |                                  |
+        |                     zod (64 KB) -> log / deploy / metric parsers
+        |                       -> input injection quarantine -> Scenario
+        +----------------+-----------------+
+                         v
   +-----------+   plan    +--------------+  tool calls (max 3 in parallel,
   |  Planner  | --------> | Investigator | ---- timeout + retry + cache) ----+
   +-----------+           +--------------+                                   |
@@ -29,11 +37,18 @@ I built this for the Zyrelyx Global AI Hackathon in December 2026.
   +-----------+  hypotheses  +---------+    feedback on reject   |    Receipt ledger     |
   |  Analyst  | -----------> |Verifier | ----------------------> |  (sha-256 ids, prompt |
   +-----------+  w/ quotes   +---------+   (max 2 rounds)        |  injection quarantine)|
-                                 |  verified findings only       +-----------------------+
-                                 v
-  +------------+  actions   +----------+  allowed / approval / blocked   +----------+
-  | Remediator | ---------> | Guardian | ------------------------------> | Reporter |
-  +------------+            +----------+                                 +----------+
+                                 |  verified findings only       +-----------+-----------+
+                                 v                                           | ledger root
+  +------------+  actions   +----------+  auto / needs approval / blocked   |
+  | Remediator | ---------> | Guardian | ---------------------------+       v
+  +------------+            +----------+                            |  +----------------------+
+                                                                    +->|  Reporter + RunStore |
+                                                                       |  (memory LRU or KV)  |
+   operator: POST .../actions/:id/decision  -------------------------> |  audit hash chain    |
+                                                                       +----------------------+
+
+  Entry points: browser UI (SSE over fetch), REST, and MCP (POST /mcp, JSON-RPC)
+  Reasoner:     LLM_API_KEY on the server, a visitor's BYOK headers, or simulation heuristics
 ```
 
 | Agent | Uses a model? | Job |
@@ -227,7 +242,7 @@ npm run e2e          # boots the Node server on a free port and runs live HTTP c
 npm run e2e -- http://127.0.0.1:8787   # or point the same checks at any running server
 ```
 
-The Vitest suite (143 tests) covers the resilience primitives (retry math, Retry-After, timeouts, breaker state transitions, token bucket, bounded concurrency), the receipt ledger, injection guard and policy engine, every tool, the verifier rules, end-to-end runs on all three scenarios, each injected fault, determinism across runs, inconclusive runs, tool budgets, caching and client aborts. It also covers the OpenAI-compatible adapter against a mocked fetch, the HTTP API and SSE stream, incident ingestion (every log, deploy and metric format, limits, injection, refusal without timestamps), the run store and audit chain (tampering, concurrency, 404 and 409 paths, LRU and TTL), BYOK validation and redaction, the MCP endpoint including the official SDK client, and the UI's run reducer and SSE parser.
+The Vitest suite (147 tests) covers the resilience primitives (retry math, Retry-After, timeouts, breaker state transitions, token bucket, bounded concurrency), the receipt ledger, injection guard and policy engine, every tool, the verifier rules, end-to-end runs on all three scenarios, each injected fault, determinism across runs, inconclusive runs, tool budgets, caching and client aborts. It also covers the OpenAI-compatible adapter against a mocked fetch, the HTTP API and SSE stream, incident ingestion (every log, deploy and metric format, limits, injection, refusal without timestamps), the run store and audit chain (tampering, concurrency, 404 and 409 paths, LRU and TTL), BYOK validation and redaction, the MCP endpoint including the official SDK client, and the UI's run reducer, timeline, metric parser and SSE parser.
 
 `npm run e2e` exercises a real server end to end: the SSE stream, a pasted incident, list and detail, an approval, the 409 on a blocked action, MCP initialize, tools/list and tools/call, and BYOK rejection. The same script passes against `npx wrangler dev`, which runs the Workers runtime locally.
 
@@ -306,7 +321,8 @@ src/server/
   byok.ts          bring-your-own-key validation and secret redaction
   node.ts          Node entry
 src/worker.ts      Cloudflare Workers entry
-web/src/           Vite + TypeScript UI, no framework; model.ts is the shared run reducer
+web/src/           Vite + TypeScript UI, no framework; model.ts is the shared run reducer,
+                   graph.ts, timeline.ts and spark.ts render it as SVG and plain DOM
 scripts/           smoke run and live e2e checks
 test/              Vitest suite
 ```
@@ -331,7 +347,7 @@ test/              Vitest suite
 
 **1:05 to 1:30.** Type a name, approve the rollback, reject the config change. "Gated actions need a human. Each decision is appended to a SHA-256 chain anchored to the ledger root, verified on every read, and the postmortem now says who approved what. A blocked action like DROP TABLE returns 409; there is no button for it at all."
 
-**1:30 to 1:45.** Open Recent runs, press Replay on the first run. "Every run is stored and replays through the same reducer as the live view, and the link is shareable."
+**1:30 to 1:45.** Open Recent runs, press Replay on the first run, then switch to Timeline. "Every run is stored and replays through the same reducer as the live view. The timeline puts each agent step and tool call on the server's clock, so the hung metric query and its retry are right there."
 
 **1:45 to 2:00.** Show the MCP config or the inspector calling `verify_claim_against_receipts`. "The pipeline and the verifier are also MCP tools, so any agent can check its own claims against its own receipts. It runs on Node and Cloudflare Workers, works with any OpenAI-compatible model or your own key, and the simulation mode you saw is labeled as heuristics, not an LLM."
 
@@ -346,6 +362,8 @@ Built during the Zyrelyx build window in December 2026. Third-party components, 
 - [tsx](https://github.com/privatenumber/tsx), [TypeScript](https://www.typescriptlang.org) and [concurrently](https://github.com/open-cli-tools/concurrently) for tooling
 - [Wrangler](https://developers.cloudflare.com/workers/wrangler/) for Cloudflare deployment and local Workers testing
 - [@modelcontextprotocol/sdk](https://github.com/modelcontextprotocol/typescript-sdk), used only in tests as an independent MCP client; the server side is implemented directly on Hono
+
+Design references, not dependencies: the visual pass borrowed ideas from [affectUI](https://affectui.com) and [BoardUI](https://boardui.com) (soft semantic tones, stat cards), [transitions.dev](https://transitions.dev) (number pop, sliding segmented control, panel reveal, skeletons), [libraries.dev](https://libraries.dev) (the moving border on the active agent), [Kobra](https://kobra.systems) (the trace waterfall idea behind the timeline) and [Evil Charts](https://evilcharts.com) (gradient area sparklines). Those libraries target React; everything here is written from scratch in plain CSS and TypeScript, and no code was copied from them.
 
 No starter template was used. I used AI coding assistance while building this. The bundled scenarios and the sample pasted incident are synthetic, and any resemblance to a real outage is because these failure modes are common.
 
