@@ -69,6 +69,18 @@ export interface Counters {
   blocked: number;
 }
 
+/** How the run spent its tool budget. Every number comes from an event, none is inferred. */
+export interface Evidence {
+  /** Executed-call budget from run.started; null for runs stored before it was recorded. */
+  budget: number | null;
+  /** Executed calls that returned a receipt, per tool. */
+  byTool: Record<string, number>;
+  /** Calls answered from the per-run cache. They cost no budget. */
+  cached: number;
+  /** Calls that executed, used a budget slot, then failed. */
+  failed: number;
+}
+
 export interface RunView {
   runId: string | null;
   title: string;
@@ -99,6 +111,9 @@ export interface RunView {
   report: Report | null;
   error: string | null;
   timeline: Timeline;
+  evidence: Evidence;
+  /** What the active agent said it is doing, for the status line. */
+  activeNote: string;
 }
 
 const perAgent = <T>(v: T): Record<AgentName, T> => Object.fromEntries(AGENT_ORDER.map((a) => [a, v])) as Record<AgentName, T>;
@@ -131,6 +146,8 @@ export function createView(): RunView {
     report: null,
     error: null,
     timeline: { agents: [], tools: [], marks: [], elapsed: 0 },
+    evidence: { budget: null, byTool: {}, cached: 0, failed: 0 },
+    activeNote: "",
   };
 }
 
@@ -152,6 +169,7 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
   switch (e.type) {
     case "run.started":
       Object.assign(v, { runId: e.runId, title: e.title, scenarioId: e.scenarioId, mode: e.mode, model: e.model, faults: e.faults, phase: "running" });
+      v.evidence.budget = e.toolBudget ?? null;
       add({ agent: "sys", kind: "info", title: `Run started on "${e.title}"${e.faults.length ? `, injected faults: ${e.faults.join(", ")}` : ""}` });
       break;
     case "ingest.summary": {
@@ -166,6 +184,7 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
       break;
     case "agent.started":
       activate(v, e.agent);
+      v.activeNote = e.note;
       if (e.agent === "analyst") v.rounds = Math.max(v.rounds, e.round ?? 1);
       if (e.agent === "investigator" && e.note.startsWith("Analyst asked")) v.followUps++;
       add({ agent: e.agent, kind: "agent", title: e.round ? `${e.note} (round ${e.round})` : e.note });
@@ -188,6 +207,8 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
       break;
     case "tool.result": {
       v.counters[e.cached ? "cached" : "tools"]++;
+      if (e.cached) v.evidence.cached++;
+      else v.evidence.byTool[e.tool] = (v.evidence.byTool[e.tool] ?? 0) + 1;
       if (!v.receipts[e.receiptId]) {
         v.receipts[e.receiptId] = { id: e.receiptId, tool: e.tool, args: {}, output: e.output, quarantined: e.quarantined };
         v.receiptOrder.push(e.receiptId);
@@ -198,6 +219,7 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
       break;
     }
     case "tool.error":
+      if (e.spent) v.evidence.failed++;
       add({ agent: e.agent, kind: "bad", title: `${e.tool} failed: ${e.error}` });
       break;
     case "retry": {
@@ -246,6 +268,7 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
       for (const a of AGENT_ORDER) if (v.agents[a] === "active") v.agents[a] = "done";
       v.agents.reporter = "done";
       v.active = null;
+      v.activeNote = "";
       v.phase = "completed";
       v.report = e.report;
       v.nodeNotes.reporter = e.report.status === "root_cause_identified" ? "root cause verified" : "inconclusive";
@@ -254,6 +277,7 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
     case "run.failed":
       if (v.active && v.agents[v.active] === "active") v.agents[v.active] = "warn";
       v.active = null;
+      v.activeNote = "";
       v.phase = "failed";
       v.error = e.error;
       add({ agent: "sys", kind: "bad", title: `Run failed: ${e.error}` });

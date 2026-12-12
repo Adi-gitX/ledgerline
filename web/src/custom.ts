@@ -28,7 +28,7 @@ function validate(): void {
   const pct = Math.min(100, Math.round((total / L.bodyBytes) * 100));
   meter.textContent = `${fmtKb(total)} of ${fmtKb(L.bodyBytes)}`;
   meter.className = `meter${pct >= 100 ? " over" : pct >= 80 ? " near" : ""}`;
-  ($("#custom-bar") as HTMLElement).style.width = `${pct}%`;
+  ($("#custom-bar") as HTMLElement).style.transform = `scaleX(${pct / 100})`;
   let reason = "";
   if ((p.title ?? "").length < L.titleMin) reason = "Add a title (3+ characters).";
   else if ((p.report ?? "").length < L.reportMin) reason = "Add an incident report (20+ characters).";

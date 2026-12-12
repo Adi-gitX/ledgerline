@@ -17,6 +17,7 @@
         </div>
       </div>
       <div class="top-right">
+        <button id="approvals-pill" class="req" type="button" hidden></button>
         <span id="mode" class="mode" role="status">connecting...</span>
         <button id="runs-open" class="gh" type="button" aria-controls="runs-drawer">Recent runs <span id="runs-count" class="count"></span></button>
         <a class="gh" href="https://github.com/Adi-gitX/ledgerline" target="_blank" rel="noopener">Source</a>
@@ -63,7 +64,7 @@
             <button id="view-trace" class="seg-btn" role="tab" type="button" aria-controls="trace" aria-selected="true">Live trace</button>
             <button id="view-timeline" class="seg-btn" role="tab" type="button" aria-controls="timeline" aria-selected="false" tabindex="-1">Timeline</button>
           </div>
-          <span id="run-id" class="muted mono small"></span>
+          <div id="run-status" class="run-status" role="status"></div>
         </div>
         <ol id="trace" class="trace" role="tabpanel" aria-labelledby="view-trace" aria-live="polite"></ol>
         <div id="timeline" class="timeline" role="tabpanel" aria-labelledby="view-timeline" hidden></div>
@@ -73,8 +74,8 @@
         <h2>Result</h2>
         <div id="result" class="result"></div>
         <h2>Receipt ledger</h2>
-        <p class="hint">Every tool output is stored with a content hash id. Agents can only cite what is in here.</p>
-        <p id="cite-note" class="cite-note" role="alert" hidden></p>
+        <p class="hint">Every tool output is stored under a content hash. Agents can only cite what is in here.</p>
+        <div id="evidence" class="evidence"></div>
         <div id="receipts" class="receipts"></div>
       </section>
     </main>

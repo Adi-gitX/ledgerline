@@ -1,13 +1,16 @@
 import { $, h } from "./dom";
+import { toast } from "./toast";
 import type { ReceiptView, RunView } from "./model";
 import { parseMetricReceipt, sparkline } from "./spark";
 
 let shown = new Set<string>();
 let receipts: Record<string, ReceiptView> = {};
+let toolFilter: string | null = null;
 
 export function resetLedger(): void {
   shown = new Set();
   receipts = {};
+  toolFilter = null;
   $("#receipts").replaceChildren(h("p", { class: "muted small" }, "No receipts yet."));
 }
 
@@ -26,7 +29,7 @@ export function renderLedger(v: RunView): void {
     const r = v.receipts[id] as ReceiptView;
     const card = h(
       "div",
-      { class: "receipt", id: `rcpt-${r.id}`, tabindex: "0", role: "button", "aria-expanded": "false" },
+      { class: "receipt", id: `rcpt-${r.id}`, "data-tool": r.tool, tabindex: "0", role: "button", "aria-expanded": "false" },
       h("div", { class: "rh" }, h("code", {}, r.id), h("span", { class: "tool" }, r.tool), r.quarantined ? h("span", { class: "q" }, `${r.quarantined} quarantined`) : null),
       r.tool === "query_metric" ? sparkFor(r.output) : null,
       h("pre", {}, r.output),
@@ -45,8 +48,21 @@ export function renderLedger(v: RunView): void {
         toggle();
       }
     });
+    card.hidden = !!toolFilter && r.tool !== toolFilter;
     box.append(card);
   }
+}
+
+/** Shows only one tool's receipts, or all of them; returns how many are visible. */
+export function filterLedger(tool: string | null): { shown: number; total: number } {
+  toolFilter = tool;
+  return ledgerCounts();
+}
+
+export function ledgerCounts(): { shown: number; total: number } {
+  const cards = [...document.querySelectorAll<HTMLElement>("#receipts .receipt")];
+  for (const c of cards) c.hidden = !!toolFilter && c.dataset.tool !== toolFilter;
+  return { shown: cards.filter((c) => !c.hidden).length, total: cards.length };
 }
 
 /** Opens a receipt and highlights the cited quote, or explains why it cannot. */
@@ -54,12 +70,10 @@ export function focusReceipt(id: string, quote: string): void {
   const card = document.getElementById(`rcpt-${id}`);
   const r = receipts[id];
   if (!card || !r) {
-    const note = $("#cite-note");
-    note.textContent = `Receipt ${id} does not exist in this run's ledger. That is exactly why the verifier rejected it.`;
-    note.hidden = false;
-    setTimeout(() => (note.hidden = true), 5000);
+    toast({ tone: "warn", message: `Receipt ${id} does not exist in this run's ledger. That is exactly why the verifier rejected it.` });
     return;
   }
+  card.hidden = false;
   const pre = card.querySelector("pre") as HTMLElement;
   const norm = (s: string) => s.replace(/\s+/g, " ");
   const idx = r.output.indexOf(quote);

@@ -1,6 +1,7 @@
 import type { AuditEntry, ProposedAction, Report } from "../../src/core/types";
 import { api, ApiError, type Integrity, type PublicRun } from "./api";
 import { $, button, type Child, download, h, shake } from "./dom";
+import { toast } from "./toast";
 import { citeButton } from "./trace";
 
 export interface ResultState {
@@ -98,7 +99,7 @@ function actionsTable(r: Report): HTMLElement {
     }
     tbody.append(h("tr", {}, h("td", {}, h("code", {}, a.action.kind), h("small", { class: "mono" }, a.id)), h("td", {}, h("strong", {}, a.action.target), h("small", {}, a.action.detail)), decision));
   }
-  return h("table", { class: "actions" }, h("thead", {}, h("tr", {}, h("th", {}, "Action"), h("th", {}, "Target / detail"), h("th", {}, "Decision"))), tbody);
+  return h("table", { class: "actions", id: "approvals" }, h("thead", {}, h("tr", {}, h("th", {}, "Action"), h("th", {}, "Target / detail"), h("th", {}, "Decision"))), tbody);
 }
 
 function auditTrail(s: ResultState): HTMLElement | null {
@@ -197,15 +198,28 @@ function render(): void {
       { class: "downloads" },
       button("Download postmortem (.md)", "mini", () => download(`${current.runId}.md`, "text/markdown", current.report.markdown)),
       button("Download report (.json)", "mini", () => download(`${current.runId}.json`, "application/json", JSON.stringify({ ...current.report, audit: current.audit }, null, 2))),
-      button("Copy run link", "mini", () => {
-        const url = `${location.origin}/?run=${current.runId}`;
-        void navigator.clipboard?.writeText(url).then(
-          () => ($("#copy-note").textContent = "Run link copied."),
-          () => ($("#copy-note").textContent = url),
-        );
-      }),
+      copyLinkButton(current.runId),
     ),
-    h("small", { id: "copy-note", class: "muted", role: "status" }),
   );
   $("#result").replaceChildren(...parts.filter((p): p is Node | string => !!p));
+}
+
+/** The label is the feedback: it reads Copied for a moment. Only a refused clipboard raises a notice. */
+function copyLinkButton(runId: string): HTMLButtonElement {
+  const url = `${location.origin}/?run=${runId}`;
+  const b = button("Copy run link", "mini copy", () => {
+    const copied = () => {
+      b.textContent = "Copied";
+      b.dataset.state = "copied";
+      window.setTimeout(() => {
+        b.textContent = "Copy run link";
+        delete b.dataset.state;
+      }, 2500);
+    };
+    const refused = () => toast({ tone: "error", message: `The browser did not allow copying. The run link is ${url}` });
+    if (!navigator.clipboard) return refused();
+    navigator.clipboard.writeText(url).then(copied, refused);
+  });
+  b.setAttribute("aria-live", "polite");
+  return b;
 }

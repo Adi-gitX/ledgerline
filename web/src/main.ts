@@ -5,10 +5,12 @@ import { byokActive, onByokChange, renderByok } from "./byok";
 import { customPayload, loadSample, onCustomValidity, renderCustom } from "./custom";
 import { $, h } from "./dom";
 import { renderGraph } from "./graph";
-import { focusReceipt, renderLedger, resetLedger } from "./ledger";
+import { evidenceFilter, onEvidenceFilter, renderEvidence, resetEvidence, setEvidenceFilter } from "./evidence";
+import { filterLedger, focusReceipt, ledgerCounts, renderLedger, resetLedger } from "./ledger";
 import { applyEvent, createView, type RunView } from "./model";
 import { clearResult, loadingResult, onRunUpdated, showResult } from "./result";
 import { initRunsDrawer, onOpenRun, refreshRuns } from "./runs";
+import { markLiveStart, renderStatus } from "./status";
 import { renderTimeline } from "./timeline";
 import { onCite, renderTrace, resetTrace, traceNotice } from "./trace";
 
@@ -40,8 +42,26 @@ function paint(): void {
   renderCounters(ui.view);
   renderTrace(ui.view);
   renderLedger(ui.view);
+  renderEvidence(ui.view, evidenceFilter() ? ledgerCounts() : undefined);
+  renderStatus(ui.view, !!ui.controller);
+  renderApprovals(ui.view);
   if (ui.panel === "timeline") renderTimeline(ui.view);
-  $("#run-id").textContent = ui.view.runId ? `${ui.view.runId} | ${ui.view.mode === "llm" ? ui.view.model : "simulation"}` : "";
+}
+
+/** Header request pill: how many proposed actions wait on a human, and a way to get to them. */
+function renderApprovals(v: RunView): void {
+  const pill = $("#approvals-pill");
+  const pending = v.report?.actions.filter((a) => a.approval.state === "pending_approval").length ?? 0;
+  pill.hidden = !pending;
+  pill.textContent = pending ? `${pending} awaiting approval` : "";
+}
+
+function goToApprovals(): void {
+  const table = document.getElementById("approvals");
+  if (!table) return;
+  table.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
+  const operator = document.getElementById("operator") as HTMLInputElement | null;
+  (operator && !operator.value ? operator : table.querySelector<HTMLButtonElement>("button.mini.ok"))?.focus({ preventScroll: true });
 }
 
 function reset(message: string): void {
@@ -49,6 +69,7 @@ function reset(message: string): void {
   ui.view = createView();
   resetTrace();
   resetLedger();
+  resetEvidence();
   clearResult(message);
   paint();
 }
@@ -177,6 +198,8 @@ function updateRunButton(): void {
 function finishStream(): void {
   ui.controller = null;
   updateRunButton();
+  renderStatus(ui.view, false);
+  renderApprovals(ui.view);
   const v = ui.view;
   if (v.report && v.runId) showResult({ runId: v.runId, report: v.report, audit: [], integrity: { ledgerRoot: v.report.ledgerRoot, auditHead: v.report.auditHead, valid: true } });
   else if (v.error) $("#result").replaceChildren(h("p", { class: "error" }, v.error));
@@ -193,6 +216,7 @@ async function start(): Promise<void> {
   reset("Running...");
   loadingResult("Agents are working. The report appears once the reporter finishes, with verified claims only.");
   ui.controller = new AbortController();
+  markLiveStart();
   updateRunButton();
   const path = custom ? "/api/runs/custom/stream" : "/api/runs/stream";
   const body = custom ? { ...customPayload(), faults, ...(pace === 0 ? { pace } : {}) } : { scenario: ui.selected, faults, ...(pace === 0 ? { pace } : {}) };
@@ -240,6 +264,7 @@ async function openRun(id: string, animate: boolean): Promise<void> {
     if (run.report) {
       ui.view.report = run.report as Report;
       renderGraph(ui.view);
+      renderApprovals(ui.view);
     }
     if (run.report) showResult({ runId: run.id, report: run.report as Report, audit: run.audit, integrity });
     else clearResult(run.status === "running" ? "This run is still in progress on the server. Open it again in a moment." : `This run ${run.status}${run.error ? `: ${run.error}` : ""}.`);
@@ -265,13 +290,22 @@ function syncRunFromServer(run: PublicRun): void {
   if (run.report && ui.view.runId === run.report.runId) {
     ui.view.report = run.report as Report;
     renderGraph(ui.view);
+    renderApprovals(ui.view);
   }
   void refreshRuns();
 }
 
 async function init(): Promise<void> {
   initRunsDrawer();
-  onCite(focusReceipt);
+  onCite((id, quote) => {
+    if (evidenceFilter()) setEvidenceFilter(null);
+    focusReceipt(id, quote);
+  });
+  onEvidenceFilter((tool) => {
+    const counts = filterLedger(tool);
+    renderEvidence(ui.view, tool ? counts : undefined);
+  });
+  $("#approvals-pill").addEventListener("click", goToApprovals);
   onOpenRun((id, animate) => void openRun(id, animate));
   onRunUpdated(syncRunFromServer);
   onByokChange(renderMode);
