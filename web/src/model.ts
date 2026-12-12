@@ -1,0 +1,244 @@
+import type { AgentName, EvidenceCheck, IngestSummary, Report, RunEvent, ToolArgs } from "../../src/core/types";
+
+/**
+ * The UI's single source of truth for a run. Live SSE streaming and replay of a stored run
+ * both feed events through applyEvent, so a replay cannot diverge from what was shown live.
+ * DOM-free and unit tested.
+ */
+
+export const AGENT_ORDER: AgentName[] = ["planner", "investigator", "analyst", "verifier", "remediator", "guardian", "reporter"];
+
+export type AgentStatus = "idle" | "active" | "done" | "warn";
+export type EntryKind = "info" | "agent" | "out" | "tool" | "result" | "good" | "warn" | "bad";
+
+export interface TraceEntry {
+  agent: string;
+  kind: EntryKind;
+  title: string;
+  why?: string;
+  detail?: { summary: string; content: string };
+  checks?: EvidenceCheck[];
+  notes?: string[];
+  danger?: string[];
+  ingest?: IngestSummary;
+}
+
+export interface ReceiptView {
+  id: string;
+  tool: string;
+  args: ToolArgs;
+  output: string;
+  quarantined: number;
+}
+
+export interface Counters {
+  tools: number;
+  cached: number;
+  retries: number;
+  repairs: number;
+  quarantined: number;
+  rejected: number;
+  blocked: number;
+}
+
+export interface RunView {
+  runId: string | null;
+  title: string;
+  scenarioId: string;
+  mode: "llm" | "simulation" | null;
+  model: string;
+  faults: string[];
+  phase: "idle" | "running" | "completed" | "failed";
+  agents: Record<AgentName, AgentStatus>;
+  active: AgentName | null;
+  /** Short per-agent result line shown under each graph node. */
+  nodeNotes: Record<AgentName, string>;
+  /** Retries and schema repairs attributed to each agent. */
+  nodeWarnings: Record<AgentName, number>;
+  counters: Counters;
+  rounds: number;
+  rejectedByRound: Record<number, number>;
+  followUps: number;
+  verified: number;
+  /** Unsupported claims in the current verifier round; they count once the round closes without a revision. */
+  unsupportedThisRound: number;
+  policy: { auto: number; needs_approval: number; blocked: number };
+  inputQuarantined: number;
+  receipts: Record<string, ReceiptView>;
+  receiptOrder: string[];
+  entries: TraceEntry[];
+  ingest: IngestSummary | null;
+  report: Report | null;
+  error: string | null;
+}
+
+const perAgent = <T>(v: T): Record<AgentName, T> => Object.fromEntries(AGENT_ORDER.map((a) => [a, v])) as Record<AgentName, T>;
+
+export function createView(): RunView {
+  return {
+    runId: null,
+    title: "",
+    scenarioId: "",
+    mode: null,
+    model: "",
+    faults: [],
+    phase: "idle",
+    agents: perAgent<AgentStatus>("idle"),
+    active: null,
+    nodeNotes: perAgent(""),
+    nodeWarnings: perAgent(0),
+    counters: { tools: 0, cached: 0, retries: 0, repairs: 0, quarantined: 0, rejected: 0, blocked: 0 },
+    rounds: 0,
+    rejectedByRound: {},
+    followUps: 0,
+    verified: 0,
+    unsupportedThisRound: 0,
+    policy: { auto: 0, needs_approval: 0, blocked: 0 },
+    inputQuarantined: 0,
+    receipts: {},
+    receiptOrder: [],
+    entries: [],
+    ingest: null,
+    report: null,
+    error: null,
+  };
+}
+
+const fmtArgs = (args: ToolArgs): string =>
+  Object.entries(args)
+    .map(([k, v]) => `${k}=${v}`)
+    .join(", ");
+
+function activate(v: RunView, agent: AgentName): void {
+  if (v.active && v.active !== agent && v.agents[v.active] === "active") v.agents[v.active] = "done";
+  if (v.agents[agent] !== "warn" || v.active !== agent) v.agents[agent] = "active";
+  v.active = agent;
+}
+
+/** Applies one event. Mutates and returns the view (callers re-render from it). */
+export function applyEvent(v: RunView, e: RunEvent): RunView {
+  const add = (entry: TraceEntry) => v.entries.push(entry);
+  switch (e.type) {
+    case "run.started":
+      Object.assign(v, { runId: e.runId, title: e.title, scenarioId: e.scenarioId, mode: e.mode, model: e.model, faults: e.faults, phase: "running" });
+      add({ agent: "sys", kind: "info", title: `Run started on "${e.title}"${e.faults.length ? `, injected faults: ${e.faults.join(", ")}` : ""}` });
+      break;
+    case "ingest.summary": {
+      v.ingest = e.summary;
+      const s = e.summary;
+      add({ agent: "sys", kind: "info", title: `Ingested pasted incident: ${s.logEntries} log entries, ${s.deploys} deploys, ${s.metricSeries} metric series, service ${s.service}`, ingest: s });
+      break;
+    }
+    case "guard.input_quarantine":
+      v.inputQuarantined += e.lines.length;
+      add({ agent: "guardian", kind: "bad", title: `Quarantined ${e.lines.length} line(s) of the incident ${e.field} as possible prompt injection`, danger: e.lines });
+      break;
+    case "agent.started":
+      activate(v, e.agent);
+      if (e.agent === "analyst") v.rounds = Math.max(v.rounds, e.round ?? 1);
+      if (e.agent === "investigator" && e.note.startsWith("Analyst asked")) v.followUps++;
+      add({ agent: e.agent, kind: "agent", title: e.round ? `${e.note} (round ${e.round})` : e.note });
+      break;
+    case "agent.output": {
+      const data = e.data as { calls?: unknown[]; hypotheses?: unknown[] } | unknown[];
+      if (e.agent === "planner" && !Array.isArray(data) && data.calls) v.nodeNotes.planner = `${data.calls.length} calls planned`;
+      if (e.agent === "analyst" && !Array.isArray(data) && data.hypotheses) v.nodeNotes.analyst = `${data.hypotheses.length} hypotheses, round ${v.rounds}`;
+      if (e.agent === "remediator" && Array.isArray(data)) v.nodeNotes.remediator = `${data.length} actions proposed`;
+      if (e.agent === "verifier" && !Array.isArray(data)) {
+        // Same rule as the report: unsupported claims count only when the round is final, not when the analyst revises them.
+        if ("verified" in data) v.counters.rejected += v.unsupportedThisRound;
+        v.unsupportedThisRound = 0;
+      }
+      add({ agent: e.agent, kind: "out", title: e.summary, detail: { summary: "structured output", content: JSON.stringify(e.data, null, 2) } });
+      break;
+    }
+    case "tool.call":
+      add({ agent: e.agent, kind: "tool", title: `call ${e.tool}(${fmtArgs(e.args)})`, ...(e.why ? { why: e.why } : {}) });
+      break;
+    case "tool.result": {
+      v.counters[e.cached ? "cached" : "tools"]++;
+      if (!v.receipts[e.receiptId]) {
+        v.receipts[e.receiptId] = { id: e.receiptId, tool: e.tool, args: {}, output: e.output, quarantined: e.quarantined };
+        v.receiptOrder.push(e.receiptId);
+      }
+      v.nodeNotes.investigator = `${v.receiptOrder.length} receipts`;
+      const meta = e.cached ? "served from cache" : `${e.lines} lines, ${e.durationMs} ms, attempt ${e.attempts}`;
+      add({ agent: e.agent, kind: "result", title: `${e.tool} returned receipt ${e.receiptId} (${meta})` });
+      break;
+    }
+    case "tool.error":
+      add({ agent: e.agent, kind: "bad", title: `${e.tool} failed: ${e.error}` });
+      break;
+    case "retry": {
+      v.counters.retries++;
+      const agent: AgentName = e.scope === "tool" ? "investigator" : ((e.label.split(".")[0] as AgentName) ?? "planner");
+      if (AGENT_ORDER.includes(agent)) v.nodeWarnings[agent]++;
+      add({ agent: e.scope === "tool" ? "investigator" : "sys", kind: "warn", title: `${e.scope} retry #${e.attempt} for ${e.label} in ${e.delayMs} ms: ${e.error}` });
+      break;
+    }
+    case "model.repair":
+      v.counters.repairs++;
+      v.nodeWarnings[e.agent]++;
+      add({ agent: e.agent, kind: "warn", title: `Schema repair attempt ${e.attempt} for ${e.task}`, why: e.feedback });
+      break;
+    case "guard.quarantine":
+      v.counters.quarantined += e.lines.length;
+      add({ agent: "guardian", kind: "bad", title: `Quarantined ${e.lines.length} line(s) of ${e.tool} output as possible prompt injection`, danger: e.lines });
+      break;
+    case "verify.result": {
+      if (e.status === "verified") v.verified++;
+      else if (e.status === "rejected") v.counters.rejected++;
+      else v.unsupportedThisRound++;
+      if (e.status === "rejected") {
+        v.rejectedByRound[e.round] = (v.rejectedByRound[e.round] ?? 0) + 1;
+        v.agents.verifier = "warn";
+      }
+      const rejected = Object.values(v.rejectedByRound).reduce((a, b) => a + b, 0);
+      v.nodeNotes.verifier = `${v.verified} verified, ${rejected} rejected`;
+      add({ agent: "verifier", kind: e.status === "verified" ? "good" : e.status === "rejected" ? "bad" : "warn", title: `${e.hypothesisId} ${e.status.toUpperCase()}: ${e.claim}`, checks: e.checks, notes: e.notes });
+      break;
+    }
+    case "policy.decision": {
+      v.policy[e.decision]++;
+      if (e.decision === "blocked") v.counters.blocked++;
+      const p = v.policy;
+      v.nodeNotes.guardian = [p.auto && `${p.auto} auto`, p.needs_approval && `${p.needs_approval} gated`, p.blocked && `${p.blocked} blocked`].filter(Boolean).join(", ");
+      add({
+        agent: "guardian",
+        kind: e.decision === "blocked" ? "bad" : e.decision === "auto" ? "good" : "warn",
+        title: `${e.decision.replace("_", " ")} [${e.risk}] ${e.action.kind} ${e.action.target}`,
+        why: `${e.action.detail}. Policy: ${e.reasons.join("; ")}`,
+      });
+      break;
+    }
+    case "run.completed":
+      for (const a of AGENT_ORDER) if (v.agents[a] === "active") v.agents[a] = "done";
+      v.agents.reporter = "done";
+      v.active = null;
+      v.phase = "completed";
+      v.report = e.report;
+      v.nodeNotes.reporter = e.report.status === "root_cause_identified" ? "root cause verified" : "inconclusive";
+      add({ agent: "sys", kind: "good", title: `Run completed in ${e.report.stats.durationMs} ms with status: ${e.report.status.replaceAll("_", " ")}` });
+      break;
+    case "run.failed":
+      if (v.active && v.agents[v.active] === "active") v.agents[v.active] = "warn";
+      v.active = null;
+      v.phase = "failed";
+      v.error = e.error;
+      add({ agent: "sys", kind: "bad", title: `Run failed: ${e.error}` });
+      break;
+  }
+  return v;
+}
+
+export function replay(events: readonly RunEvent[]): RunView {
+  return events.reduce(applyEvent, createView());
+}
+
+/** Plain-language summary for screen readers, kept in sync with the graph. */
+export function graphLabel(v: RunView): string {
+  if (v.phase === "idle") return "Agent execution graph, idle.";
+  const active = v.active ? `${v.active} is working.` : v.phase === "completed" ? "Run complete." : v.phase === "failed" ? "Run failed." : "";
+  const rejected = Object.values(v.rejectedByRound).reduce((a, b) => a + b, 0);
+  return `Agent execution graph. ${active} ${v.receiptOrder.length} receipts, ${v.verified} claims verified, ${rejected} rejected, ${v.counters.quarantined + v.inputQuarantined} lines quarantined, ${v.policy.blocked} actions blocked.`;
+}
