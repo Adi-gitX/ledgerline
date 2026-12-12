@@ -107,6 +107,7 @@ const ICONS = {
   list_metrics: List,
   query_metric: ChartLine,
   read_runbook: BookOpen,
+  docs: BookOpen,
   // Agents
   planner: ListChecks,
   investigator: Search,

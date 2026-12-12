@@ -315,7 +315,7 @@ export function applyEvent(v: RunView, e: RunEvent): RunView {
       v.activeNote = "";
       v.phase = "failed";
       v.error = e.error;
-      add({ agent: "sys", kind: "bad", cat: "run", title: `Run failed: ${e.error}` });
+      add({ agent: "sys", kind: /aborted/i.test(e.error) ? "warn" : "bad", cat: "run", title: /aborted/i.test(e.error) ? "Run stopped before the reporter finished" : `Run failed: ${e.error}` });
       break;
   }
   return v;

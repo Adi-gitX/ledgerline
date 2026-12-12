@@ -1,0 +1,12 @@
+{
+  "name": "Ledgerline: evidence-first incident investigation",
+  "short_name": "Ledgerline",
+  "description": "Multi-agent incident investigation where every claim must quote a hashed tool receipt, pass a deterministic verifier and clear a policy gate before anyone acts on it.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f7f8",
+  "theme_color": "#f7f7f8",
+  "categories": ["developer", "productivity", "utilities"],
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

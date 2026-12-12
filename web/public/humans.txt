@@ -1,0 +1,10 @@
+/* TEAM */
+Author: Adithya Kammati
+Source: https://github.com/Adi-gitX/ledgerline
+
+/* SITE */
+Built for: Zyrelyx Global AI Hackathon, December 2026
+Language: English
+Standards: HTML, CSS, TypeScript, Server-Sent Events, Model Context Protocol
+Components: Hono, Zod, Vite, Apache ECharts, CountUp.js, Lucide, Inter, JetBrains Mono
+License: MIT

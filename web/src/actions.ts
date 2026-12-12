@@ -134,7 +134,11 @@ function actionItem(s: ResultState, a: ProposedAction, update: Update): HTMLElem
 function auditChain(s: ResultState): HTMLElement | null {
   const gated = s.report.actions.some((a) => a.policy.decision === "needs_approval");
   if (!gated) return null;
-  const valid = s.integrity ? s.integrity.valid : true;
+  const valid = s.integrity?.valid ?? null;
+  const stateLabel =
+    valid === null
+      ? h("span", { class: "audit-state" }, icon("wait", 13), "Checking the chain…")
+      : h("span", { class: `audit-state ${valid ? "ok" : "bad"}` }, icon(valid ? "policy" : "fail", 13), valid ? "Chain verified" : `Broken at entry ${s.integrity?.brokenAt}`);
   const items: HTMLElement[] = [
     h("li", { class: "root" }, h("strong", {}, "Receipt ledger root"), h("span", { class: "hash mono", translate: "no" }, short(s.report.ledgerRoot))),
     ...s.audit.map((e) =>
@@ -150,7 +154,7 @@ function auditChain(s: ResultState): HTMLElement | null {
   return h(
     "section",
     { class: "block" },
-    h("div", { class: "block-head" }, h("h3", {}, "Audit chain"), h("span", { class: `audit-state ${valid ? "ok" : "bad"}` }, icon(valid ? "policy" : "fail", 13), valid ? "Chain verified" : `Broken at entry ${s.integrity?.brokenAt}`)),
+    h("div", { class: "block-head" }, h("h3", {}, "Audit chain"), stateLabel),
     h(
       "dl",
       { class: "facts" },

@@ -77,7 +77,7 @@ export function renderCustom(): void {
     field("title", "Title", { placeholder: "Checkout failing after release", max: L.titleMax }),
     field("report", "Incident report", { area: true, rows: 3, placeholder: "What you would post in the incident channel: symptoms, start time, affected service." }),
     field("service", "Service (optional)", { placeholder: "Inferred from the logs and report if empty", max: L.serviceMax }),
-    field("logs", "Logs", { area: true, rows: 7, placeholder: "2026-12-12T10:04:12Z ERROR [checkout] upstream timeout after 2000ms\n{\"ts\":\"2026-12-12T10:04:13Z\",\"level\":\"error\",\"msg\":\"...\"}", hint: "Plain text, logfmt or JSON lines. At least one line needs a timestamp; stack traces are folded into their error." }),
+    field("logs", "Logs", { area: true, rows: 7, placeholder: "2026-12-12T10:04:12Z ERROR [checkout] upstream timeout after 2000ms\n{\"ts\":\"2026-12-12T10:04:13Z\",\"level\":\"error\",\"msg\":\"payment provider timeout\"}", hint: "Plain text, logfmt or JSON lines. At least one line needs a timestamp; stack traces are folded into their error." }),
     more,
     h("div", { class: "meter-wrap" }, h("div", { class: "bar-track", "aria-hidden": "true" }, h("div", { id: "custom-bar" })), h("small", { id: "custom-meter", class: "meter" }, "")),
   );

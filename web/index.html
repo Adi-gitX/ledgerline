@@ -7,9 +7,48 @@
     <meta name="theme-color" content="#f6f6f7" />
     <title>Ledgerline: evidence-first incident investigation</title>
     <meta name="description" content="Multi-agent incident investigation where every claim must quote a hashed tool receipt, pass a deterministic verifier and clear a policy gate before anyone acts on it." />
+    <meta name="author" content="Adithya Kammati" />
+    <meta name="robots" content="index, follow" />
+    <meta name="application-name" content="Ledgerline" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Ledgerline" />
+    <meta property="og:title" content="Ledgerline: evidence-first incident investigation" />
+    <meta property="og:description" content="Seven agents investigate an incident. Every claim must quote a hashed tool receipt and pass a deterministic verifier; every fix is gated by policy and a named person." />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Ledgerline: evidence-first incident investigation" />
+    <meta name="twitter:description" content="Seven agents investigate an incident. Every claim must quote a hashed tool receipt and pass a deterministic verifier; every fix is gated by policy and a named person." />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="author" href="/humans.txt" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Ledgerline",
+        "description": "Multi-agent incident investigation where every claim must quote a content-hashed tool receipt, pass a deterministic verifier and clear a policy gate before anyone acts on it.",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Web, Node.js, Cloudflare Workers",
+        "softwareVersion": "0.2.0",
+        "license": "https://opensource.org/licenses/MIT",
+        "codeRepository": "https://github.com/Adi-gitX/ledgerline",
+        "programmingLanguage": "TypeScript",
+        "author": { "@type": "Person", "name": "Adithya Kammati", "url": "https://github.com/Adi-gitX" },
+        "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+        "featureList": [
+          "Content-addressed receipt ledger for every tool output",
+          "Deterministic verifier that checks every quote and number against the ledger",
+          "Policy gate that sorts proposed fixes into auto, needs approval or blocked",
+          "Human approvals recorded in a SHA-256 hash chain anchored to the ledger root",
+          "Live event stream over Server-Sent Events and an MCP server",
+          "Fault injection: hallucinated citation, malformed output, tool timeout, provider 429, unsafe action"
+        ]
+      }
+    </script>
     <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2032%2032'%3E%3Crect%20width%3D'32'%20height%3D'32'%20rx%3D'8'%20fill%3D'%23111113'%2F%3E%3Cpath%20d%3D'M10%208v16M10%2010h12M10%2016h8'%20stroke%3D'%23ffffff'%20stroke-width%3D'2.4'%20fill%3D'none'%20stroke-linecap%3D'round'%2F%3E%3Cpath%20d%3D'M10%2022h12'%20stroke%3D'%2334c770'%20stroke-width%3D'2.4'%20stroke-linecap%3D'round'%2F%3E%3C%2Fsvg%3E" />
   </head>
   <body>
+    <noscript>
+      <p class="noscript">Ledgerline needs JavaScript for the live investigation view. It is a multi-agent incident investigator where every claim must quote a hashed tool receipt and pass a deterministic verifier before it reaches the report. Read <a href="/llms.txt">/llms.txt</a> for a plain-text overview, or the <a href="https://github.com/Adi-gitX/ledgerline#readme">README</a>.</p>
+    </noscript>
     <a class="skip" href="#main">Skip to content</a>
     <div class="app" id="app">
       <aside class="side" id="side" aria-label="Navigation">
@@ -30,7 +69,8 @@
           <a class="nav-item" id="nav-approvals" href="#approvals" data-view="investigate" data-tab="actions"><span class="ni-ic" data-icon="gate"></span><span class="ni-l">Approvals</span><span id="nav-approvals-count" class="badge warn" hidden></span></a>
           <a class="nav-item" id="runs-open" href="#runs" data-view="runs"><span class="ni-ic" data-icon="history"></span><span class="ni-l">Run history</span><span id="runs-count" class="badge"></span></a>
 
-          <p class="side-label">Setup</p>
+          <p class="side-label">Learn and set up</p>
+          <a class="nav-item" id="nav-docs" href="#docs" data-view="docs"><span class="ni-ic" data-icon="docs"></span><span class="ni-l">Docs</span></a>
           <a class="nav-item" id="nav-settings" href="#settings" data-view="settings"><span class="ni-ic" data-icon="settings"></span><span class="ni-l">Settings</span></a>
           <button class="nav-item" id="theme-toggle" type="button"><span class="ni-ic" data-icon="appearance"></span><span class="ni-l">Appearance</span><span id="theme-state" class="ni-meta"></span></button>
           <a class="nav-item" id="source-link" href="https://github.com/Adi-gitX/ledgerline" target="_blank" rel="noopener"><span class="ni-ic" data-icon="source"></span><span class="ni-l">Source</span><span class="ni-meta" data-icon="external"></span></a>
@@ -55,7 +95,7 @@
           <div class="top-actions">
             <div class="search" id="search-box">
               <span data-icon="search"></span>
-              <input id="global-q" type="search" placeholder="Search incidents and runs…" aria-label="Search incidents and runs" autocomplete="off" aria-controls="search-results" aria-expanded="false" />
+              <input id="global-q" type="search" role="combobox" aria-autocomplete="list" placeholder="Search incidents and runs…" aria-label="Search incidents and runs" autocomplete="off" aria-controls="search-results" aria-expanded="false" />
               <kbd>⌘K</kbd>
               <div id="search-results" class="search-results" role="listbox" hidden></div>
             </div>
@@ -163,7 +203,7 @@
                   </div>
                   <div id="trace-tools" class="trace-tools"></div>
                 </div>
-                <ol id="trace" class="trace" role="tabpanel" aria-labelledby="view-trace" aria-live="polite" tabindex="-1"></ol>
+                <ol id="trace" class="trace" role="tabpanel" aria-labelledby="view-trace" tabindex="-1"></ol>
                 <div id="timeline" class="timeline" role="tabpanel" aria-labelledby="view-timeline" hidden></div>
               </section>
             </div>
@@ -205,6 +245,15 @@
         </section>
 
         <!-- Settings -->
+        <section class="view" id="view-docs" aria-labelledby="h-docs" hidden>
+          <div class="page-head">
+            <div>
+              <h1 id="h-docs" tabindex="-1">Docs</h1>
+              <p class="page-sub">How Ledgerline decides what to believe, and how to call it from code.</p>
+            </div>
+          </div>
+          <div id="docs" class="docs"><p class="hint">Loading the server’s configuration…</p></div>
+        </section>
         <section class="view" id="view-settings" aria-labelledby="h-settings" hidden>
           <div class="page-head">
             <div>

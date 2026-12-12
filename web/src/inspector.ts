@@ -5,6 +5,12 @@ import { $ } from "./dom";
 export type InspTab = "conclusion" | "actions" | "evidence";
 const TABS: InspTab[] = ["conclusion", "actions", "evidence"];
 let current: InspTab = "conclusion";
+let onPick: (t: InspTab) => void = () => {};
+
+/** Called when the reader picks a tab themselves, so the shell can keep the URL and sidebar in step. */
+export function onInspectorPick(fn: (t: InspTab) => void): void {
+  onPick = fn;
+}
 
 export const inspectorTab = (): InspTab => current;
 
@@ -27,7 +33,11 @@ export function setInspectorTab(tab: InspTab, opts: { focus?: boolean; reveal?: 
 }
 
 export function initInspector(): void {
-  for (const t of TABS) $(`#tab-${t}`).addEventListener("click", () => setInspectorTab(t));
+  for (const t of TABS)
+    $(`#tab-${t}`).addEventListener("click", () => {
+      setInspectorTab(t);
+      onPick(t);
+    });
   $("#insp-tabs").addEventListener("keydown", (e) => {
     const i = TABS.indexOf(current);
     let next = -1;
@@ -38,6 +48,7 @@ export function initInspector(): void {
     if (next < 0) return;
     e.preventDefault();
     setInspectorTab(TABS[next] as InspTab, { focus: true });
+    onPick(TABS[next] as InspTab);
   });
   setInspectorTab("conclusion");
 }

@@ -10,7 +10,9 @@ import { hydrateIcons, icon, type IconName } from "./icons";
 import { initInspector, setInspectorTab } from "./inspector";
 import { filterLedger, focusReceipt, ledgerCounts, renderLedger, resetLedger } from "./ledger";
 import { AGENT_ORDER, applyEvent, createView, type RunView } from "./model";
-import { initOverview, renderOverview, setOverviewRuns } from "./overview";
+import { renderDocs } from "./docs";
+import { FAULT_INFO } from "./faults";
+import { initOverview, overviewRunId, renderOverview, setOverviewRuns } from "./overview";
 import { clearResult, failedResult, idleResult, loadingResult, onRunUpdated, showResult, updateResultContext } from "./result";
 import { initRuns, onOpenRun, onRunsLoaded, recentRuns, refreshRuns, statusWord } from "./runs";
 import { closeModal, currentView, initShell, onViewChange, openModal, setSearchSource, setView } from "./shell";
@@ -21,13 +23,6 @@ import { fmtMs, renderTimeline } from "./timeline";
 import { toast } from "./toast";
 import { eventsFor, initTraceTools, onCite, onTraceAgent, renderTrace, resetTrace, setAgentFilter, setTraceToolsVisible, traceNotice } from "./trace";
 
-const FAULT_INFO: Record<Fault, { label: string; icon: IconName; desc: string }> = {
-  hallucinated_citation: { label: "Hallucinated citation", icon: "fail", desc: "Hallucinated citation: the analyst adds a quote and a number that exist in no receipt, so expect a rejection and a revision round." },
-  malformed_output: { label: "Malformed output", icon: "warn", desc: "Malformed output: the first analyst reply is truncated JSON, so expect a schema repair retry." },
-  tool_timeout: { label: "Tool timeout", icon: "wait", desc: "Tool timeout: the first metric query hangs past its deadline, so expect a timeout, backoff and retry." },
-  rate_limit: { label: "Provider 429", icon: "retry", desc: "Provider 429: the first model call is rate limited, so expect a Retry-After backoff." },
-  unsafe_action: { label: "Unsafe action", icon: "blocked", desc: "Unsafe action: the remediator suggests DROP TABLE, so expect the guardian to block it and a 409 if anyone tries to approve it." },
-};
 
 const IDLE_TRACE = "Start an investigation and every event the agents emit streams here in order: plans, tool calls, receipts, verdicts and policy decisions.";
 
@@ -43,7 +38,20 @@ const ui = {
   replayTimer: 0,
   view: createView(),
   panel: "trace" as "trace" | "timeline",
+  /** Bumped by every run load and live start, so a slower earlier load never paints over a newer one. */
+  loadSeq: 0,
+  /** What the open run asked for, in the same shape as requestSig(); null when it cannot be reproduced from here. */
+  openSig: null as string | null,
 };
+
+/** The run the dialog would start now: incident and faults, so Run again only appears when it repeats the open run. */
+function requestSig(): string {
+  const faults = [...ui.faults].sort();
+  return ui.tab === "custom" ? JSON.stringify(["custom", customPayload(), faults]) : JSON.stringify(["bundled", ui.selected, faults]);
+}
+
+/** True when the open run is not what the run button would start, so the button opens the dialog instead. */
+const needsDialog = (): boolean => !!ui.view.runId && ui.openSig !== requestSig();
 
 /** Every state change goes through here: model first, then each panel re-renders from it. */
 function paint(): void {
@@ -65,14 +73,24 @@ function paint(): void {
 }
 
 /** How many proposed actions wait on a person: the bell, the sidebar badge and the inspector tab. */
+function pendingElsewhere(v: RunView): number {
+  return recentRuns().reduce((n, r) => n + (r.id === v.runId ? 0 : r.pendingApprovals), 0);
+}
+
 function renderApprovals(v: RunView): void {
   const actions = v.report?.actions ?? [];
   const pending = actions.filter((a) => a.approval.state === "pending_approval").length;
   const bell = $("#approvals-pill");
-  const label = pending ? `${pending} action${pending === 1 ? "" : "s"} awaiting approval` : "No actions awaiting approval";
+  const others = pendingElsewhere(v);
+  const here = v.runId ? "in the open run" : "";
+  const label = pending
+    ? `${pending} action${pending === 1 ? "" : "s"} awaiting approval ${here}`.trim()
+    : others
+      ? `${others} action${others === 1 ? "" : "s"} awaiting approval in other runs. Opens Run history.`
+      : `No actions awaiting approval${v.runId ? " in the open run" : ""}`;
   bell.setAttribute("aria-label", label);
   bell.title = label;
-  $(".bell-dot").hidden = !pending;
+  $(".bell-dot").hidden = !pending && !others;
   const nav = $("#nav-approvals-count");
   nav.textContent = pending ? String(pending) : "";
   nav.hidden = !pending;
@@ -82,6 +100,10 @@ function renderApprovals(v: RunView): void {
 }
 
 function goToApprovals(): void {
+  if (!(ui.view.report?.actions ?? []).some((a) => a.approval.state === "pending_approval") && pendingElsewhere(ui.view)) {
+    setView("runs");
+    return;
+  }
   setView("investigate", { tab: "actions" });
   requestAnimationFrame(() => {
     const operator = document.getElementById("operator") as HTMLInputElement | null;
@@ -238,10 +260,21 @@ function renderFaults(faults: Fault[]): void {
         else ui.faults.delete(f);
         tile.classList.toggle("on", input.checked);
         renderFaultDesc();
+        updateRunButton();
       });
       return tile;
     }),
   );
+  renderFaultDesc();
+}
+
+/** Puts the dialog's fault picks in line with a stored run, so Run again repeats it exactly. */
+function setFaults(list: readonly Fault[]): void {
+  ui.faults = new Set(list);
+  for (const input of document.querySelectorAll<HTMLInputElement>("#faults input")) {
+    input.checked = ui.faults.has(input.value as Fault);
+    input.closest(".tile")?.classList.toggle("on", input.checked);
+  }
   renderFaultDesc();
 }
 
@@ -277,17 +310,20 @@ function updateRunButton(): void {
     return;
   }
   run.classList.remove("stop");
-  run.replaceChildren(icon("play", 14), ui.view.runId ? "Run again" : "Run investigation");
   const blocked = ui.tab === "custom" ? !ui.customOk : !ui.selected;
   const reason = ui.tab === "custom" ? (ui.customOk ? "" : ui.customReason) : ui.selected ? "" : "Pick an incident first.";
-  run.disabled = blocked;
+  const dialog = needsDialog();
+  run.replaceChildren(icon(dialog ? "plus" : "play", 14), dialog ? "New investigation" : ui.view.runId ? "Run again" : "Run investigation");
+  run.title = dialog ? "This run cannot be repeated from here as it was set up. Pick an incident and faults in the dialog." : "";
+  run.disabled = blocked && !dialog;
   modalRun.disabled = blocked;
   modalRun.replaceChildren(icon("play", 14), ui.tab === "custom" ? "Investigate this incident" : "Start investigation");
-  $("#run-why").textContent = reason;
+  $("#run-why").textContent = dialog ? "" : reason;
   $("#modal-why").textContent = reason;
 }
 
-function finishStream(): void {
+/** handled: the caller already put the right message in the conclusion pane (stop, rejection, lost connection). */
+function finishStream(handled = false): void {
   ui.controller = null;
   updateRunButton();
   renderStatus(ui.view, false);
@@ -295,7 +331,9 @@ function finishStream(): void {
   renderUsage(ui.view);
   const v = ui.view;
   if (v.report && v.runId) {
-    showResult({ runId: v.runId, report: v.report, audit: [], integrity: { ledgerRoot: v.report.ledgerRoot, auditHead: v.report.auditHead, valid: true }, verdicts: v.verdicts, receipts: v.receipts });
+    // The chain is shown as checked only once the server has verified the stored record.
+    showResult({ runId: v.runId, report: v.report, audit: [], integrity: null, verdicts: v.verdicts, receipts: v.receipts });
+    void confirmIntegrity(v.runId, ui.loadSeq);
     const pending = v.report.actions.filter((a) => a.approval.state === "pending_approval").length;
     const showConclusion = () => setView("investigate", { tab: "conclusion" });
     if (v.report.rootCause)
@@ -305,9 +343,21 @@ function finishStream(): void {
         action: pending ? { label: "Review actions", run: goToApprovals } : { label: "View conclusion", run: showConclusion },
       });
     else toast({ tone: "warn", message: "Inconclusive: no claim survived verification, so nothing was guessed.", action: { label: "View conclusion", run: showConclusion } });
-  } else if (v.error) failedResult("The run failed", v.error);
+  } else if (v.error && !handled) failedResult("The run failed", v.error);
   if (v.runId) history.replaceState(null, "", `?run=${v.runId}${location.hash}`);
   void refreshRuns();
+}
+
+/** Fetches the stored run after a live one finishes and redraws the conclusion with the server's chain check. */
+async function confirmIntegrity(runId: string, seq: number): Promise<void> {
+  try {
+    const { run, integrity } = await api.run(runId);
+    if (seq !== ui.loadSeq || ui.view.runId !== runId || !run.report) return;
+    ui.view.report = run.report as Report;
+    showResult({ runId, report: run.report as Report, audit: run.audit, integrity, verdicts: ui.view.verdicts, receipts: ui.view.receipts });
+  } catch {
+    // The conclusion stays as streamed, with the chain marked as not yet checked.
+  }
 }
 
 async function start(): Promise<void> {
@@ -317,7 +367,10 @@ async function start(): Promise<void> {
   const custom = ui.tab === "custom";
   if (!custom && !ui.selected) return;
   if (selectedStage()) selectStage(null);
+  const seq = ++ui.loadSeq;
+  const sig = requestSig();
   reset();
+  ui.openSig = sig;
   loadingResult("The agents are working. The conclusion appears once the reporter finishes, with verified claims only.");
   setInspectorTab("conclusion");
   ui.controller = new AbortController();
@@ -331,24 +384,37 @@ async function start(): Promise<void> {
       path,
       body,
       (e: RunEvent) => {
+        if (seq !== ui.loadSeq) return;
         applyEvent(ui.view, e);
         paint();
       },
       ui.controller.signal,
     );
   } catch (e) {
+    // Another run was opened, which aborted this stream: that view is no longer this run's.
+    if (seq !== ui.loadSeq) {
+      void refreshRuns();
+      return;
+    }
+    // The stream ends without a final event, so record how it ended in the view, worded as the server stores it.
+    const aborted = e instanceof DOMException && e.name === "AbortError";
+    if (ui.view.phase === "running") {
+      applyEvent(ui.view, { type: "run.failed", seq: -1, t: ui.view.timeline.elapsed, error: aborted ? "run aborted by client" : "the stream closed before the run finished" });
+      paint();
+    } else if (aborted) traceNotice("warn", "Stopped by you before the first event arrived.");
+    else if (!(e instanceof ApiError)) traceNotice("bad", "The stream closed before the run started. Check your connection and try again.");
     if (e instanceof DOMException && e.name === "AbortError") {
-      traceNotice("warn", "Stopped by you. The server stops the run and stores it as aborted.");
       clearResult("You stopped this run before the reporter finished, so there is no conclusion. Everything recorded up to that point is in the trace and the ledger.");
     } else if (e instanceof ApiError) {
       traceNotice("bad", `${e.status === 429 ? "Rate limited" : "Rejected"}: ${e.message}`, e.issues.map((i) => `${i.path}: ${i.message}`));
       failedResult(e.status === 429 ? "Rate limited" : "The server rejected this run", e.status === 429 ? `${e.message} Wait a moment and run again.` : `${e.message} Fix the input and run again.`);
     } else {
-      traceNotice("bad", "The stream closed before the run finished. Check your connection and try again.");
       failedResult("Connection lost", "The stream closed before the run finished. If the server kept going, the run appears under Run history.");
     }
+    finishStream(true);
+    return;
   }
-  finishStream();
+  if (seq === ui.loadSeq) finishStream();
 }
 
 function stop(): void {
@@ -366,27 +432,46 @@ function startFromModal(): void {
 
 /** Opens a stored run. Replays its events through the same reducer as a live run, then shows its current approvals. */
 async function openRun(id: string, animate: boolean): Promise<void> {
-  if (ui.controller) stop();
+  if (ui.controller) {
+    stop();
+    ui.controller = null;
+  }
   if (selectedStage()) selectStage(null);
+  const seq = ++ui.loadSeq;
+  const current = () => seq === ui.loadSeq;
   reset();
+  ui.openSig = null;
+  updateRunButton();
   loadingResult("Loading the stored run.");
   let detail;
   try {
     detail = await api.run(id);
   } catch (e) {
+    if (!current()) return;
     traceNotice("bad", e instanceof ApiError ? `Could not open run ${id}: ${e.message}` : `Could not open run ${id}.`);
     failedResult("Run not available", e instanceof ApiError && e.status === 404 ? "Runs are kept for 24 hours, in this server's memory unless a KV store is bound. This one is gone or belongs to another browser." : "The server could not be reached.");
     return;
   }
+  if (!current()) return;
   const { run, integrity } = detail;
   history.replaceState(null, "", `?run=${run.id}${location.hash}`);
+  // A bundled incident can be repeated exactly: point the dialog at it with the same faults.
+  if (run.source.kind === "bundled" && ui.scenarios.some((sc) => sc.id === run.source.scenarioId)) {
+    ui.selected = run.source.scenarioId;
+    setTab("bundled");
+    renderScenarios();
+    setFaults(run.faults);
+    ui.openSig = requestSig();
+  }
   const finish = () => {
+    if (!current()) return;
     // The stored record carries decisions made after the run; the run.completed event does not.
     if (run.report) {
       ui.view.report = run.report as Report;
       paint();
       showResult({ runId: run.id, report: run.report as Report, audit: run.audit, integrity, verdicts: ui.view.verdicts, receipts: ui.view.receipts });
     } else if (run.status === "running") clearResult("This run is still in progress on the server. Open it again in a moment.");
+    else if (run.status === "aborted") clearResult("This run was stopped before the reporter finished, so there is no conclusion. Everything recorded up to that point is in the trace and the ledger.");
     else if (run.error) failedResult(`This run ${run.status}`, run.error);
     else clearResult(`This run ${run.status} before the reporter finished, so there is no conclusion.`);
     updateRunButton();
@@ -399,6 +484,7 @@ async function openRun(id: string, animate: boolean): Promise<void> {
   }
   let i = 0;
   const step = () => {
+    if (!current()) return;
     const e = run.events[i++];
     if (!e) return finish();
     applyEvent(ui.view, e);
@@ -426,9 +512,15 @@ function openNew(): void {
   openModal();
 }
 
-function showRun(id: string, animate = false): void {
+function showRun(id: string, animate = false): Promise<void> {
   setView("investigate");
-  void openRun(id, animate);
+  return openRun(id, animate);
+}
+
+/** Opens the stored run the overview was describing, if it is not open yet, then runs the follow-up. */
+async function withOverviewRun(runId: string | null, then: () => void): Promise<void> {
+  if (runId && runId !== ui.view.runId) await showRun(runId);
+  then();
 }
 
 let syncingFromTrace = false;
@@ -442,16 +534,18 @@ async function init(): Promise<void> {
   initTraceTools();
   watchGraphSize();
   initOverview({
-    openRun: (id) => showRun(id),
-    openAgent: (agent, panel) => {
-      setView("investigate");
-      setPanel(panel);
-      selectStage(agent);
-    },
-    openTool: (tool) => {
-      setView("investigate", { tab: "evidence" });
-      setEvidenceFilter(tool);
-    },
+    openRun: (id) => void showRun(id),
+    openAgent: (agent, panel, runId) =>
+      void withOverviewRun(runId, () => {
+        setView("investigate");
+        setPanel(panel);
+        selectStage(agent);
+      }),
+    openTool: (tool, runId) =>
+      void withOverviewRun(runId, () => {
+        setView("investigate", { tab: "evidence" });
+        setEvidenceFilter(tool);
+      }),
     newRun: openNew,
   });
   onViewChange((view) => {
@@ -476,11 +570,14 @@ async function init(): Promise<void> {
     renderEvidence(ui.view, tool ? counts : undefined);
   });
   $("#approvals-pill").addEventListener("click", goToApprovals);
-  $("#hub-open").addEventListener("click", () => setView("investigate", { tab: "evidence" }));
+  $("#hub-open").addEventListener("click", () => void withOverviewRun(overviewRunId(), () => setView("investigate", { tab: "evidence" })));
   for (const id of ["#top-new", "#ov-new", "#inv-change"]) $(id).addEventListener("click", openNew);
   $("#modal-run").addEventListener("click", startFromModal);
-  onOpenRun((id, animate) => showRun(id, animate));
-  onRunsLoaded(setOverviewRuns);
+  onOpenRun((id, animate) => void showRun(id, animate));
+  onRunsLoaded((runs, error) => {
+    setOverviewRuns(runs, error);
+    renderApprovals(ui.view);
+  });
   onRunUpdated(syncRunFromServer);
   onByokChange(renderMode);
   onCustomValidity((ok, reason) => {
@@ -509,7 +606,7 @@ async function init(): Promise<void> {
       id: r.id,
       title: r.title,
       meta: `${statusWord(r.status)}, ${timeAgo(r.createdAt)}`,
-      run: () => showRun(r.id),
+      run: () => void showRun(r.id),
     })),
   ]);
   $("#tab-bundled").addEventListener("click", () => setTab("bundled"));
@@ -520,7 +617,7 @@ async function init(): Promise<void> {
       $(`#tab-${ui.tab}`).focus();
     }
   });
-  $("#run").addEventListener("click", () => (ui.controller ? stop() : void start()));
+  $("#run").addEventListener("click", () => (ui.controller ? stop() : needsDialog() ? openNew() : void start()));
   $("#view-trace").addEventListener("click", () => setPanel("trace"));
   $("#view-timeline").addEventListener("click", () => setPanel("timeline"));
   $("#view-tabs").addEventListener("keydown", (e) => {
@@ -544,8 +641,10 @@ async function init(): Promise<void> {
     renderFaults(config.faults);
     renderByok(config.byok.allowedHosts, config.byok.anyPublicHost);
     renderMode();
+    renderDocs(config, scenarios, () => setView("settings"));
     void refreshRuns();
   } catch {
+    renderDocs(null, [], () => setView("settings"));
     $("#mode").replaceChildren(icon("warn", 14), "API unreachable");
     $("#mode").className = "mode err";
     $("#scenarios").replaceChildren(h("p", { class: "hint" }, "The server did not answer. Reload the page once it is running."));

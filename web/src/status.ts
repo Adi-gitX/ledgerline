@@ -44,7 +44,7 @@ export function renderStatus(v: RunView, live: boolean): void {
     let time = box.querySelector<HTMLElement>(".st-time");
     if (!label || !time) {
       label = h("span", { class: "st-label" });
-      time = h("span", { class: "st-time" });
+      time = h("span", { class: "st-time", "aria-hidden": "true" });
       box.replaceChildren(h("span", { class: "st-live", "aria-hidden": "true" }), label, time);
     }
     const who = v.active ? `${v.active[0]?.toUpperCase()}${v.active.slice(1)}` : "Starting";
@@ -58,6 +58,7 @@ export function renderStatus(v: RunView, live: boolean): void {
   }
   stopClock();
   const total = v.report?.stats.durationMs ?? v.timeline.elapsed;
-  const text = v.phase === "completed" ? `Completed in ${fmtMs(total)}` : `Failed after ${fmtMs(v.timeline.elapsed)}`;
-  box.replaceChildren(h("span", { class: `st-done ${v.phase}` }, text));
+  const stopped = v.phase === "failed" && /aborted/i.test(v.error ?? "");
+  const text = v.phase === "completed" ? `Completed in ${fmtMs(total)}` : stopped ? `Stopped after ${fmtMs(v.timeline.elapsed)}` : `Failed after ${fmtMs(v.timeline.elapsed)}`;
+  box.replaceChildren(h("span", { class: `st-done ${stopped ? "stopped" : v.phase}` }, text));
 }

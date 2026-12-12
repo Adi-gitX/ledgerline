@@ -1,6 +1,6 @@
 import { $, h } from "./dom";
 import { icon, type IconName } from "./icons";
-import { type InspTab, setInspectorTab } from "./inspector";
+import { type InspTab, onInspectorPick, setInspectorTab } from "./inspector";
 
 /**
  * The app shell: sidebar views, the top bar's search, and the New investigation dialog.
@@ -8,11 +8,12 @@ import { type InspTab, setInspectorTab } from "./inspector";
  * the query string as before (?run=...).
  */
 
-export type View = "overview" | "investigate" | "runs" | "settings";
+export type View = "overview" | "investigate" | "runs" | "docs" | "settings";
 const VIEWS: Record<View, { label: string; icon: IconName }> = {
   overview: { label: "Overview", icon: "overview" },
   investigate: { label: "Investigation", icon: "pipeline" },
   runs: { label: "Run history", icon: "history" },
+  docs: { label: "Docs", icon: "docs" },
   settings: { label: "Settings", icon: "settings" },
 };
 let current: View = "overview";
@@ -26,19 +27,24 @@ export function onViewChange(fn: (v: View) => void): void {
 export function setView(view: View, opts: { tab?: InspTab; push?: boolean; focus?: boolean } = {}): void {
   current = view;
   for (const v of Object.keys(VIEWS) as View[]) $(`#view-${v}`).hidden = v !== view;
-  for (const a of document.querySelectorAll<HTMLElement>(".side-nav .nav-item[data-view]")) {
-    const on = a.dataset.view === view && (a.dataset.tab ? a.dataset.tab === opts.tab : !(view === "investigate" && opts.tab === "actions"));
-    if (on) a.setAttribute("aria-current", "page");
-    else a.removeAttribute("aria-current");
-  }
+  markNav(view, opts.tab);
   $("#crumb").textContent = VIEWS[view].label;
   $("#crumb-ic").replaceChildren(icon(VIEWS[view].icon, 15));
+  window.scrollTo({ top: 0 });
   if (opts.tab) setInspectorTab(opts.tab, { reveal: true });
   const hash = opts.tab === "actions" ? "#approvals" : `#${view}`;
   if (location.hash !== hash) history[opts.push === false ? "replaceState" : "pushState"](null, "", `${location.pathname}${location.search}${hash}`);
   if (opts.focus) $<HTMLElement>(`#view-${view} h1`)?.focus?.();
-  window.scrollTo({ top: 0 });
   onView(view);
+}
+
+/** Highlights the sidebar item for a view; Approvals is the investigation with its Actions tab open. */
+function markNav(view: View, tab?: InspTab): void {
+  for (const a of document.querySelectorAll<HTMLElement>(".side-nav .nav-item[data-view]")) {
+    const on = a.dataset.view === view && (a.dataset.tab ? a.dataset.tab === tab : !(view === "investigate" && tab === "actions"));
+    if (on) a.setAttribute("aria-current", "page");
+    else a.removeAttribute("aria-current");
+  }
 }
 
 function fromHash(): { view: View; tab?: InspTab } {
@@ -66,13 +72,16 @@ export function openModal(): void {
     m.classList.add("show");
     scrim.classList.add("show");
   });
-  (m.querySelector<HTMLElement>('[aria-pressed="true"]') ?? focusables(m)[0])?.focus();
+  $("#app").inert = true;
+  const f = focusables(m);
+  (f.find((el) => el.getAttribute("aria-pressed") === "true") ?? f[0])?.focus();
 }
 
 export function closeModal(restore = true): void {
   const m = $("#modal");
   const scrim = $("#scrim");
   if (m.hidden) return;
+  $("#app").inert = false;
   m.classList.remove("show");
   scrim.classList.remove("show");
   const hide = () => {
@@ -108,6 +117,7 @@ function initSearch(): void {
   const close = () => {
     box.hidden = true;
     q.setAttribute("aria-expanded", "false");
+    q.removeAttribute("aria-activedescendant");
   };
   const paint = () => {
     box.replaceChildren(
@@ -126,7 +136,8 @@ function initSearch(): void {
           })
         : [h("p", { class: "sr-empty" }, "No incident or run matches.")]),
     );
-    q.setAttribute("aria-activedescendant", items.length ? `sr-${active}` : "");
+    if (items.length) q.setAttribute("aria-activedescendant", `sr-${active}`);
+    else q.removeAttribute("aria-activedescendant");
   };
   const update = () => {
     const term = q.value.trim().toLowerCase();
@@ -191,6 +202,11 @@ export function initShell(): void {
   $("#modal-close").replaceChildren(icon("close", 16));
   $("#agents-prev").replaceChildren(icon("left", 15));
   $("#agents-next").replaceChildren(icon("right", 15));
+  // The rail and collapsed sidebar show icons only; the label stays as the accessible name and a tooltip.
+  for (const item of document.querySelectorAll<HTMLElement>(".side-nav .nav-item")) {
+    const label = item.querySelector(".ni-l")?.textContent;
+    if (label && !item.title) item.title = label;
+  }
   setCollapsed(localStorage.getItem(SIDE_KEY) === "1");
   $("#side-toggle").addEventListener("click", () => setCollapsed(!$("#app").classList.contains("collapsed")));
 
@@ -199,6 +215,11 @@ export function initShell(): void {
     if (!a || a.tagName === "SECTION") return;
     e.preventDefault();
     setView(a.dataset.view as View, { tab: a.dataset.tab as InspTab | undefined });
+  });
+  // The skip link targets #main: move focus there and keep the current view and URL.
+  $(".skip").addEventListener("click", (e) => {
+    e.preventDefault();
+    $("#main").focus();
   });
   window.addEventListener("popstate", () => {
     const r = fromHash();
@@ -218,7 +239,10 @@ export function initShell(): void {
       if (!f.length) return;
       const first = f[0] as HTMLElement;
       const last = f[f.length - 1] as HTMLElement;
-      if (e.shiftKey && document.activeElement === first) {
+      if (!$("#modal").contains(document.activeElement)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && document.activeElement === first) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
@@ -226,6 +250,12 @@ export function initShell(): void {
         first.focus();
       }
     }
+  });
+  onInspectorPick((tab) => {
+    if (current !== "investigate") return;
+    markNav("investigate", tab);
+    const hash = tab === "actions" ? "#approvals" : "#investigate";
+    if (location.hash !== hash) history.replaceState(null, "", `${location.pathname}${location.search}${hash}`);
   });
   initSearch();
   const r = fromHash();

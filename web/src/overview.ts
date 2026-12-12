@@ -1,6 +1,6 @@
 import type { RunSummary } from "../../src/core/store";
 import type { AgentName } from "../../src/core/types";
-import { api } from "./api";
+import { api, RUNS_LIMIT } from "./api";
 import { $, h, s, timeAgo } from "./dom";
 import type { ECharts, EChartsCoreOption } from "./echarts-setup";
 import { TOOL_ORDER, usedSlots } from "./evidence";
@@ -18,10 +18,11 @@ import { fmtMs } from "./timeline";
  * keeps runs for a day. Charts are drawn with Apache ECharts, loaded on first use.
  */
 
+/** runId is set when the figures describe a stored run that is not open yet, so the click opens that run first. */
 interface Handlers {
   openRun: (id: string) => void;
-  openAgent: (agent: AgentName, panel: "trace" | "timeline") => void;
-  openTool: (tool: string) => void;
+  openAgent: (agent: AgentName, panel: "trace" | "timeline", runId: string | null) => void;
+  openTool: (tool: string, runId: string | null) => void;
   newRun: () => void;
 }
 let handlers: Handlers;
@@ -45,6 +46,14 @@ let range = 14;
 let view: RunView | null = null;
 /** The newest stored run, replayed, so the hub and agent cards show real work before any run is opened. */
 let latest: { id: string; title: string; createdAt: string; view: RunView } | null = null;
+/** Why the run list could not be loaded, if it could not. */
+let loadError: string | null = null;
+let loadingPoints = false;
+
+/** The stored run the overview describes when no run is open, so its buttons open that run. */
+export function overviewRunId(): string | null {
+  return view?.runId ? null : (latest?.id ?? null);
+}
 
 /** The run the hub, agents and budget figure describe: the open one, else the newest stored one. */
 function shownView(): RunView | null {
@@ -91,9 +100,10 @@ const sans = "Inter Variable, Inter, ui-sans-serif, system-ui, sans-serif";
 
 /* ---------- Figures ---------- */
 
-function kpi(key: string, ic: IconName, label: string, value: number | null, unit: string, foot: string, tone: "" | "ok" | "warn" | "bad", info: string): HTMLElement {
+function kpi(key: string, ic: IconName, label: string, value: number | null | "n/a", unit: string, foot: string, tone: "" | "ok" | "warn" | "bad", info: string): HTMLElement {
   const num = h("b", {});
   if (value === null) num.textContent = "…";
+  else if (value === "n/a") num.textContent = "n/a";
   else countTo(num, key, value);
   return h(
     "div",
@@ -113,8 +123,20 @@ function renderKpis(): void {
   const rejected = loadedPts.reduce((n, p) => n + p.rejected, 0);
   const v = shownView();
   const used = v ? usedSlots(v.evidence) : 0;
+  if (loadError && !runs.length) {
+    const why = `Run history is unavailable: ${loadError}`;
+    $("#kpis").replaceChildren(
+      kpi("runs", "history", "Runs", "n/a", "", "Run history unavailable", "bad", why),
+      kpi("verified", "pass", "Root causes verified", "n/a", "", "Run history unavailable", "bad", why),
+      kpi("rejected", "fail", "Claims not verified", "n/a", "", "Run history unavailable", "bad", why),
+      kpi("budget", "receipt", "Tool budget", v?.runId ? used : "n/a", v && v.evidence.budget !== null ? `of ${v.evidence.budget}` : "", v?.runId ? `${plural(v.receiptOrder.length, "receipt")} in the open run` : "No run open", "", "Executed tool calls in the open run against the server's per-run limit."),
+    );
+    $("#ov-sub").textContent = "The server did not return this browser's runs. Open Run history to retry.";
+    return;
+  }
+  const capped = runs.length >= RUNS_LIMIT;
   $("#kpis").replaceChildren(
-    kpi("runs", "history", "Runs", runs.length, todayCount ? `${todayCount} today` : "", awaiting ? `${plural(awaiting, "action")} awaiting approval` : "No approvals waiting", awaiting ? "warn" : "", "Runs started from this browser that the server still holds (up to 24 hours)."),
+    kpi("runs", "history", "Runs", runs.length, capped ? "newest shown" : todayCount ? `${todayCount} today` : "", awaiting ? `${plural(awaiting, "action")} awaiting approval` : "No approvals waiting", awaiting ? "warn" : "", capped ? `The newest ${RUNS_LIMIT} runs from this browser. The server may hold more; the list endpoint returns at most ${RUNS_LIMIT}.` : "Runs started from this browser that the server still holds (up to 24 hours)."),
     kpi("verified", "pass", "Root causes verified", verified, runs.length ? `of ${runs.length}` : "", inconclusive ? `${inconclusive} inconclusive, nothing guessed` : "Every one quotes its receipts", verified ? "ok" : "", "A root cause counts only when every quote and number in it was found in a receipt by the deterministic verifier."),
     kpi("rejected", "fail", "Claims not verified", loadedPts.length || !runs.length ? rejected : null, loadedPts.length ? `in ${plural(loadedPts.length, "run")}` : "", "Caught before they reached a report", rejected ? "bad" : "", "Claims the verifier rejected because a quote, number or deploy id was not in the ledger, plus claims still unsupported in the final round."),
     kpi(
@@ -136,6 +158,16 @@ function renderKpis(): void {
 /* ---------- Evidence per run ---------- */
 
 async function loadPoints(): Promise<void> {
+  loadingPoints = true;
+  try {
+    await loadBatches();
+  } finally {
+    loadingPoints = false;
+    renderChart();
+  }
+}
+
+async function loadBatches(): Promise<void> {
   const want = runs.slice(0, 30).filter((r) => r.status !== "running" && points.get(r.id)?.updatedAt !== r.updatedAt);
   const newest = runs.find((x) => x.status !== "running")?.id;
   for (let i = 0; i < want.length; i += 4) {
@@ -320,8 +352,17 @@ function renderChart(): void {
   if (!shownPts.length) {
     empty.hidden = false;
     canvas.hidden = true;
-    $("#chart-empty-text").textContent = runs.length ? "Loading the stored runs." : "No runs yet. Each investigation adds a bar: receipts collected, retries and claims that did not verify.";
-    $("#chart-start").hidden = !!runs.length;
+    const running = runs.filter((r) => r.status === "running").length;
+    $("#chart-empty-text").textContent = loadError
+      ? `Could not load the stored runs: ${loadError}`
+      : !runs.length
+        ? "No runs yet. Each investigation adds a bar: receipts collected, retries and claims that did not verify."
+        : loadingPoints
+          ? "Loading the stored runs."
+          : running === runs.length
+            ? `${plural(running, "run")} still running. A bar appears when each one finishes.`
+            : "The stored runs could not be read. Refresh Run history to try again.";
+    $("#chart-start").hidden = !!runs.length || !!loadError;
     $("#chart-avg").textContent = "";
     return;
   }
@@ -462,7 +503,7 @@ function renderHub(): void {
       h("span", { class: "node-l" }, tool),
       h("span", { class: "node-n" }, st.note),
     );
-    tile.addEventListener("click", () => handlers.openTool(tool));
+    tile.addEventListener("click", () => handlers.openTool(tool, overviewRunId()));
     tiles.push(tile);
   });
   const live = v?.phase === "running";
@@ -503,9 +544,9 @@ function renderAgents(): void {
       const events = v?.entries.filter((e) => e.agent === a).length ?? 0;
       const note = v?.nodeNotes[a] || "";
       const timeline = h("button", { class: "btn btn-line", type: "button" }, "Timeline");
-      timeline.addEventListener("click", () => handlers.openAgent(a, "timeline"));
+      timeline.addEventListener("click", () => handlers.openAgent(a, "timeline", overviewRunId()));
       const trace = h("button", { class: "btn primary", type: "button" }, "View trace");
-      trace.addEventListener("click", () => handlers.openAgent(a, "trace"));
+      trace.addEventListener("click", () => handlers.openAgent(a, "trace", overviewRunId()));
       return h(
         "article",
         { class: "agent", "aria-label": `${STAGE_LABEL[a]}, ${st.word}` },
@@ -558,8 +599,9 @@ export function initOverview(hs: Handlers): void {
   renderChart();
 }
 
-export function setOverviewRuns(next: RunSummary[]): void {
+export function setOverviewRuns(next: RunSummary[], error: string | null = null): void {
   runs = next;
+  loadError = error;
   renderKpis();
   renderChart();
   void loadPoints();

@@ -264,6 +264,8 @@ function render(): void {
   );
   $("#result").replaceChildren(...parts.filter((p): p is Node => !!p));
   renderActions(s, (next, run) => {
+    // A decision answered after the reader opened another run belongs to that earlier run: drop it here.
+    if (state?.runId !== next.runId) return;
     state = { ...next, verdicts: s.verdicts, receipts: s.receipts };
     onChange(run);
     render();

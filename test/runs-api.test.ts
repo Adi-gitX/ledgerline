@@ -134,6 +134,22 @@ describe("POST /api/runs/:runId/actions/:actionId/decision", () => {
     expect((await app.request(`/api/runs/${runId}/actions/${pending.id}/decision`, { method: "POST", body: "nope" })).status).toBe(400);
   });
 
+  it("checks the stored chain before each decision and refuses to append to a tampered one", async () => {
+    const { decide, startRun, store } = setup();
+    const { runId, report } = await startRun("checkout-5xx");
+    const pending = report.actions.filter((a) => a.approval.state === "pending_approval");
+    expect(pending.length).toBeGreaterThanOrEqual(2);
+    expect((await decide(runId, pending[0]!.id, { decision: "approved", operator: "ops" })).status).toBe(200);
+    // Rewrite the first entry's note after the fact, as a tampered store would.
+    await store.transact(runId, async (current) => ({ next: { ...current!, audit: current!.audit.map((e, i) => (i === 0 ? { ...e, note: "edited later" } : e)) }, value: null }));
+    const res = await decide(runId, pending[1]!.id, { decision: "rejected", operator: "ops" });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { error: string }).error).toContain("audit chain is broken at entry 1");
+    const stored = await store.get(runId);
+    expect(stored!.audit).toHaveLength(1);
+    expect(stored!.report!.actions.find((a) => a.id === pending[1]!.id)!.approval.state).toBe("pending_approval");
+  });
+
   it("moves the stored run to resolved once every gated action is decided", async () => {
     const { app, decide, startRun } = setup();
     const { runId, report } = await startRun("checkout-5xx");

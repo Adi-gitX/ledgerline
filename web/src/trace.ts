@@ -278,7 +278,7 @@ export function initTraceTools(): void {
   }
   const clear = h("button", { class: "btn-line small tf-clear", type: "button", hidden: true }, icon("close", 12), "Clear filters");
   clear.addEventListener("click", clearFilters);
-  const line = h("div", { id: "trace-filter-line", class: "trace-filters" }, types, h("span", { class: "tf-count", "aria-live": "polite" }), clear);
+  const line = h("div", { id: "trace-filter-line", class: "trace-filters" }, types, h("span", { class: "tf-count" }), clear);
   $("#trace").before(line);
 
   const list = $("#trace");

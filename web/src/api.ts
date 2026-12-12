@@ -82,10 +82,13 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
   return (await res.json()) as T;
 }
 
+/** The most runs the list endpoint returns in one call (the server caps it at 100). */
+export const RUNS_LIMIT = 100;
+
 export const api = {
   config: () => getJson<AppConfig>("/api/config"),
   scenarios: () => getJson<ScenarioInfo[]>("/api/scenarios"),
-  runs: () => getJson<{ runs: RunSummary[]; store: string }>("/api/runs?limit=40"),
+  runs: () => getJson<{ runs: RunSummary[]; store: string }>(`/api/runs?limit=${RUNS_LIMIT}`),
   run: (id: string) => getJson<RunDetail>(`/api/runs/${encodeURIComponent(id)}`),
   decide: (runId: string, actionId: string, body: { decision: "approved" | "rejected"; operator: string; note: string }) =>
     postJson<{ run: PublicRun; entry: AuditEntry; integrity: Integrity }>(`/api/runs/${encodeURIComponent(runId)}/actions/${encodeURIComponent(actionId)}/decision`, body),

@@ -9,14 +9,14 @@ import { icon } from "./icons";
  */
 
 let onOpen: (id: string, animate: boolean) => void = () => {};
-let onLoaded: (runs: RunSummary[]) => void = () => {};
+let onLoaded: (runs: RunSummary[], error: string | null) => void = () => {};
 let runs: RunSummary[] = [];
 let loaded = false;
 
 export function onOpenRun(fn: (id: string, animate: boolean) => void): void {
   onOpen = fn;
 }
-export function onRunsLoaded(fn: (runs: RunSummary[]) => void): void {
+export function onRunsLoaded(fn: (runs: RunSummary[], error: string | null) => void): void {
   onLoaded = fn;
 }
 export const recentRuns = (): RunSummary[] => runs;
@@ -63,6 +63,7 @@ function sideItem(r: RunSummary): HTMLElement {
 
 export async function refreshRuns(): Promise<void> {
   const list = $("#runs-list");
+  let error: string | null = null;
   try {
     const res = await api.runs();
     runs = res.runs;
@@ -82,9 +83,10 @@ export async function refreshRuns(): Promise<void> {
     $("#runs-count").textContent = runs.length ? String(runs.length) : "";
     $("#side-runs").replaceChildren(...(runs.length ? runs.slice(0, 5).map(sideItem) : [h("p", { class: "side-empty" }, "None yet")]));
   } catch (e) {
-    list.replaceChildren(h("p", { class: "runs-error", role: "alert" }, e instanceof ApiError ? e.message : "Could not load runs."));
+    error = e instanceof ApiError ? e.message : "The server could not be reached.";
+    list.replaceChildren(h("p", { class: "runs-error", role: "alert" }, `Could not load runs: ${error}`));
   }
-  onLoaded(runs);
+  onLoaded(runs, error);
 }
 
 export function initRuns(): void {
