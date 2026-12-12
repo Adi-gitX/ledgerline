@@ -64,7 +64,7 @@ describe("MCP tools", () => {
     const keysAndRequired = (shape: Record<string, z.ZodTypeAny>) => ({ keys: Object.keys(shape).sort(), required: Object.keys(shape).filter((k) => !shape[k]!.isOptional()).sort() });
     const json = (s: { properties: object; required?: readonly string[] }) => ({ keys: Object.keys(s.properties).sort(), required: [...(s.required ?? [])].sort() });
     const triage = MCP_TOOLS[1].inputSchema;
-    expect(json(triage)).toEqual(keysAndRequired(MCP_ZOD.triage_incident.innerType().shape));
+    expect(json(triage)).toEqual(keysAndRequired(MCP_ZOD.triage_incident.shape));
     expect(json(triage.properties.incident)).toEqual(keysAndRequired(MCP_ZOD.incident.shape));
     expect(json(MCP_TOOLS[2].inputSchema)).toEqual(keysAndRequired(MCP_ZOD.verify_claim_against_receipts.shape));
   });

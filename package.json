@@ -22,7 +22,7 @@
     "echarts": "^6.1.0",
     "hono": "^4.13.24",
     "lucide": "^1.91.0",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

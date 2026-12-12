@@ -14,7 +14,7 @@ export type ToolArgs = Record<string, string | number>;
 
 export const ToolCallSchema = z.object({
   tool: ToolNameSchema,
-  args: z.record(z.union([z.string(), z.number()])).default({}),
+  args: z.record(z.string(), z.union([z.string(), z.number()])).default({}),
   why: z.string().max(300).default(""),
 });
 export type ToolCall = z.infer<typeof ToolCallSchema>;

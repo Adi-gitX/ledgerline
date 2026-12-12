@@ -68,7 +68,7 @@ const VerifySchema = z
             id: z.string().min(1).max(64).optional(),
             tool: z.string().min(1).max(64),
             output: z.string().max(64 * 1024),
-            args: z.record(z.union([z.string().max(500), z.number()])).optional(),
+            args: z.record(z.string(), z.union([z.string().max(500), z.number()])).optional(),
           })
           .strict(),
       )
