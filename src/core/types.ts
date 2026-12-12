@@ -281,6 +281,8 @@ export interface IngestSummary {
 
 export type RunEventBody =
   | { type: "run.started"; runId: string; mode: Mode; model: string; scenarioId: string; title: string; faults: Fault[] }
+  | { type: "ingest.summary"; summary: IngestSummary }
+  | { type: "guard.input_quarantine"; field: "title" | "report"; lines: string[] }
   | { type: "agent.started"; agent: AgentName; note: string; round?: number }
   | { type: "agent.output"; agent: AgentName; summary: string; data: unknown }
   | { type: "tool.call"; agent: AgentName; callId: string; tool: ToolName; args: ToolArgs; why: string }

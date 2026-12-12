@@ -28,6 +28,7 @@ import {
   type ActionState,
   type Fault,
   HypothesesSchema,
+  type IngestSummary,
   InvestigateSchema,
   PlanSchema,
   type ProposedAction,
@@ -58,6 +59,8 @@ export interface RunOptions {
   maxRounds?: number;
   toolConcurrency?: number;
   seed?: number;
+  /** Set for pasted incidents: emitted right after run.started so the trace shows what ingestion inferred. */
+  ingest?: IngestSummary;
   onEvent?: (e: RunEvent) => void | Promise<void>;
   signal?: AbortSignal;
   sleep?: Sleep;
@@ -383,6 +386,10 @@ class IncidentRun {
     const { scenario } = this.o;
     try {
       await this.emit({ type: "run.started", runId: this.runId, mode: this.reasoner.mode, model: this.reasoner.model, scenarioId: scenario.id, title: scenario.title, faults: [...this.faults] });
+      if (this.o.ingest) {
+        await this.emit({ type: "ingest.summary", summary: this.o.ingest });
+        for (const q of this.o.ingest.quarantined) await this.emit({ type: "guard.input_quarantine", field: q.field, lines: q.lines });
+      }
 
       await this.agent("planner", "Reading the incident report and choosing the first tool calls");
       const planInput: PlanInput = { incident: { title: scenario.title, report: scenario.report }, services: serviceCatalog(scenario), tools: toolCatalog() };
