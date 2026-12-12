@@ -10,23 +10,43 @@ export function stableArgs(args: ToolArgs): string {
   return JSON.stringify(Object.keys(args).sort().map((k) => [k, args[k]]));
 }
 
-export interface QuoteCheck {
+export interface QuoteCheck<T extends string = ToolName> {
   ok: boolean;
   reason?: string;
-  tool?: ToolName;
+  tool?: T;
+}
+
+/** Anything that can check a quote against a receipt id: the run ledger, or receipts supplied over MCP. */
+export interface QuoteSource<T extends string = ToolName> {
+  verifyQuote(receiptId: string, quote: string): QuoteCheck<T>;
+}
+
+/** The grounding rule, shared by every quote source. */
+export function checkQuote<T extends string>(receipt: { tool: T; output: string } | undefined, quote: string): QuoteCheck<T> {
+  if (!receipt) return { ok: false, reason: "receipt does not exist (fabricated or mistyped id)" };
+  const q = normalize(quote);
+  const tool = receipt.tool;
+  if (q.length < MIN_QUOTE_CHARS) return { ok: false, tool, reason: `quote is shorter than ${MIN_QUOTE_CHARS} characters` };
+  if (q.includes(QUARANTINE_MARK)) return { ok: false, tool, reason: "quote points at quarantined content" };
+  if (!normalize(receipt.output).includes(q)) return { ok: false, tool, reason: `quote not found verbatim in ${tool} output` };
+  return { ok: true, tool };
+}
+
+/** Content-addressed receipt id: the same tool, arguments and output always give the same id. */
+export async function receiptId(tool: string, args: ToolArgs, output: string): Promise<string> {
+  return `r_${(await sha256Hex(`${tool}\n${stableArgs(args)}\n${output}`)).slice(0, 10)}`;
 }
 
 /**
  * Append-only ledger of tool outputs. Receipt ids are content hashes, so the same
  * tool call against the same data always yields the same id.
  */
-export class ReceiptLedger {
+export class ReceiptLedger implements QuoteSource {
   private readonly byId = new Map<string, Receipt>();
   private readonly order: string[] = [];
 
   async add(input: Omit<Receipt, "id">): Promise<Receipt> {
-    const hash = await sha256Hex(`${input.tool}\n${stableArgs(input.args)}\n${input.output}`);
-    const id = `r_${hash.slice(0, 10)}`;
+    const id = await receiptId(input.tool, input.args, input.output);
     const existing = this.byId.get(id);
     if (existing) return existing;
     const receipt: Receipt = { ...input, id };
@@ -47,15 +67,8 @@ export class ReceiptLedger {
     return this.order.length;
   }
 
-  verifyQuote(receiptId: string, quote: string): QuoteCheck {
-    const receipt = this.byId.get(receiptId);
-    if (!receipt) return { ok: false, reason: "receipt does not exist (fabricated or mistyped id)" };
-    const q = normalize(quote);
-    const tool = receipt.tool;
-    if (q.length < MIN_QUOTE_CHARS) return { ok: false, tool, reason: `quote is shorter than ${MIN_QUOTE_CHARS} characters` };
-    if (q.includes(QUARANTINE_MARK)) return { ok: false, tool, reason: "quote points at quarantined content" };
-    if (!normalize(receipt.output).includes(q)) return { ok: false, tool, reason: `quote not found verbatim in ${tool} output` };
-    return { ok: true, tool };
+  verifyQuote(id: string, quote: string): QuoteCheck {
+    return checkQuote(this.byId.get(id), quote);
   }
 }
 

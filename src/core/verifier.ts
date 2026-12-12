@@ -1,5 +1,5 @@
-import type { ReceiptLedger } from "./receipts";
-import type { EvidenceCheck, Hypothesis, VerificationResult } from "./types";
+import type { QuoteSource } from "./receipts";
+import type { EvidenceCheck, Hypothesis, ToolName, VerificationResult } from "./types";
 
 const NUM_RE = /\d+(?:\.\d+)?/g;
 export const MIN_VERIFIED_QUOTES = 2;
@@ -12,10 +12,10 @@ export const MIN_DISTINCT_TOOLS = 2;
  * 3. a named suspect deploy must appear in a verified quote
  * 4. at least two verified quotes from two different tools (corroboration)
  */
-export function verifyHypothesis(h: Hypothesis, ledger: ReceiptLedger, opts: { final: boolean }): VerificationResult {
-  const checks: EvidenceCheck[] = h.evidence.map((ev) => {
+export function verifyHypothesis<T extends string = ToolName>(h: Hypothesis, ledger: QuoteSource<T>, opts: { final: boolean }): VerificationResult<T> {
+  const checks: EvidenceCheck<T>[] = h.evidence.map((ev) => {
     const r = ledger.verifyQuote(ev.receiptId, ev.quote);
-    const check: EvidenceCheck = { receiptId: ev.receiptId, quote: ev.quote, ok: r.ok };
+    const check: EvidenceCheck<T> = { receiptId: ev.receiptId, quote: ev.quote, ok: r.ok };
     if (r.reason) check.reason = r.reason;
     if (r.tool) check.tool = r.tool;
     return check;
@@ -35,14 +35,14 @@ export function verifyHypothesis(h: Hypothesis, ledger: ReceiptLedger, opts: { f
   const score = Math.round(Math.min(1, 0.25 * tools.size + 0.1 * good.length) * 100) / 100;
   const hasProblems = failed.length > 0 || ungrounded.length > 0 || suspectProblem;
 
-  if (hasProblems && !opts.final) return { hypothesis: h, status: "rejected", checks, notes, score };
+  if (hasProblems && !opts.final) return { hypothesis: h, status: "rejected", checks, notes, score, ungrounded };
   if (hasProblems && (ungrounded.length > 0 || suspectProblem)) {
-    return { hypothesis: h, status: "unsupported", checks, notes: [...notes, "final round: claim text cannot be trusted as written"], score };
+    return { hypothesis: h, status: "unsupported", checks, notes: [...notes, "final round: claim text cannot be trusted as written"], score, ungrounded };
   }
   if (good.length < MIN_VERIFIED_QUOTES || tools.size < MIN_DISTINCT_TOOLS) {
     notes.push(`needs ${MIN_VERIFIED_QUOTES}+ verified quotes from ${MIN_DISTINCT_TOOLS}+ different tools, has ${good.length} from ${tools.size}`);
-    return { hypothesis: h, status: "unsupported", checks, notes, score };
+    return { hypothesis: h, status: "unsupported", checks, notes, score, ungrounded };
   }
   if (failed.length) notes.push("final round: failed evidence dropped, remaining evidence still corroborates the claim");
-  return { hypothesis: h, status: "verified", checks, notes, score };
+  return { hypothesis: h, status: "verified", checks, notes, score, ungrounded };
 }

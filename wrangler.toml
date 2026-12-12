@@ -5,10 +5,23 @@ compatibility_date = "2026-12-01"
 [assets]
 directory = "./dist/client"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
+# The API and the MCP endpoint must reach the worker; everything else is static.
+run_worker_first = ["/api/*", "/mcp"]
 
 # Optional: set these to switch from simulation mode to a live LLM.
 # wrangler secret put LLM_API_KEY
 [vars]
 LLM_BASE_URL = "https://api.openai.com/v1"
 LLM_MODEL = "gpt-4o-mini"
+# Extra hosts visitors may use for their own key (comma separated, "*" = any public host).
+BYOK_ALLOWED_HOSTS = ""
+# Browser origins allowed to call /mcp (same-origin and non-browser clients are always allowed).
+MCP_ALLOWED_ORIGINS = ""
+
+# Optional: share runs and approvals across isolates with Workers KV.
+# Without it, runs live in a bounded per-isolate memory store.
+#   npx wrangler kv namespace create RUNS
+# then add the printed block here, for example:
+#   [[kv_namespaces]]
+#   binding = "RUNS"
+#   id = "<the id wrangler printed>"

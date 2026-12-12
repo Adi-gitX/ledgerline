@@ -4,7 +4,7 @@ import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { applyDecision, type DecisionOutcome, verifyAuditChain } from "../core/audit";
-import { CustomIncidentSchema, IngestError, ingestIncident } from "../core/ingest";
+import { type CustomIncident, CustomIncidentSchema, IngestError, ingestIncident } from "../core/ingest";
 import { INCIDENT_LIMITS } from "../core/limits";
 import { type EnvLike, OpenAICompatibleReasoner } from "../core/llm";
 import { getScenario, type Scenario, SCENARIOS } from "../core/scenarios";
@@ -12,6 +12,7 @@ import { SimulationReasoner } from "../core/sim";
 import { ownerHashOf, type RunSource, type RunStore } from "../core/store";
 import { type Fault, FAULTS, type IngestSummary, type Reasoner, type RunEvent } from "../core/types";
 import { allowedHosts, makeRedactor, readByok, redactDeep } from "./byok";
+import { registerMcp, type TriageOutcome } from "./mcp";
 import { launchRun, publicRecord, receiptsOf, RUN_ID_RE, StoreResolver } from "./runs";
 
 export const VERSION = "0.2.0";
@@ -217,11 +218,13 @@ export function createApp(opts: AppOptions = {}) {
     }
   };
 
-  app.use("/api/*", async (c, next) => {
+  const securityHeaders = async (c: Context, next: () => Promise<void>) => {
     await next();
     c.header("x-content-type-options", "nosniff");
     c.header("cache-control", "no-store");
-  });
+  };
+  app.use("/api/*", securityHeaders);
+  app.use("/mcp", securityHeaders);
 
   app.get("/api/health", (c) => c.json({ ok: true, service: "ledgerline", version: VERSION }));
 
@@ -271,6 +274,11 @@ export function createApp(opts: AppOptions = {}) {
     return runSync(c, prepareBundled(req.scenario, req.faults, 0), rr.r);
   });
 
+  const ingestPrepared = async (input: CustomIncident, pacingMs: number): Promise<Prepared> => {
+    const { scenario, summary } = await ingestIncident(input);
+    return { scenario, source: { kind: "custom", scenarioId: scenario.id, title: scenario.title }, faults: input.faults ?? [], pacingMs, ingest: summary };
+  };
+
   /** Validates and ingests a pasted incident. Returns a ready-to-run Prepared or an HTTP error response. */
   const prepareCustom = async (c: Context): Promise<{ ok: true; p: Prepared } | { ok: false; res: Response }> => {
     const parsed = await readJson(c);
@@ -281,11 +289,7 @@ export function createApp(opts: AppOptions = {}) {
     const input = CustomIncidentSchema.safeParse(body);
     if (!input.success) return { ok: false, res: c.json({ error: "invalid incident", issues: formatZodIssues(input.error) }, 400) };
     try {
-      const { scenario, summary } = await ingestIncident(input.data);
-      return {
-        ok: true,
-        p: { scenario, source: { kind: "custom", scenarioId: scenario.id, title: scenario.title }, faults: input.data.faults ?? [], pacingMs: pace === 0 ? 0 : pacing, ingest: summary },
-      };
+      return { ok: true, p: await ingestPrepared(input.data, pace === 0 ? 0 : pacing) };
     } catch (e) {
       if (e instanceof IngestError) return { ok: false, res: c.json({ error: e.message }, 422) };
       throw e;
@@ -355,6 +359,54 @@ export function createApp(opts: AppOptions = {}) {
       return c.json({ run: publicRecord(outcome.record), entry: outcome.entry, integrity: { ledgerRoot: outcome.record.report!.ledgerRoot, auditHead: outcome.entry.hash, valid: true } });
     },
   );
+
+  app.use("/mcp", bodyLimit({ maxSize: 512 * 1024, onError: (c) => c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "request body too large" } }, 413) }));
+  registerMcp(app, {
+    version: VERSION,
+    allowedOrigins: (c) =>
+      (env<EnvLike & { MCP_ALLOWED_ORIGINS?: string }>(c).MCP_ALLOWED_ORIGINS ?? "")
+        .split(",")
+        .map((o) => o.trim())
+        .filter(Boolean),
+    triage: async (c, input, onEvent): Promise<TriageOutcome> => {
+      const rr = resolveReasoner(c);
+      if (!rr.ok) return { ok: false, error: rr.error };
+      let p: Prepared;
+      if (input.scenarioId) {
+        const scenario = getScenario(input.scenarioId);
+        if (!scenario) return { ok: false, error: `unknown scenario "${input.scenarioId.slice(0, 40)}"; call list_incident_scenarios` };
+        p = prepareBundled(scenario, input.faults, 0);
+      } else {
+        try {
+          p = await ingestPrepared({ ...input.incident!, faults: input.faults }, 0);
+        } catch (e) {
+          if (e instanceof IngestError) return { ok: false, error: e.message };
+          throw e;
+        }
+      }
+      const denied = admit(c);
+      if (denied) return { ok: false, error: denied };
+      active++;
+      try {
+        const res = await launchRun({
+          store: storeOf(c),
+          scenario: p.scenario,
+          source: p.source,
+          reasoner: rr.r.reasoner,
+          byok: rr.r.byok,
+          ...(rr.r.sanitize ? { sanitize: rr.r.sanitize } : {}),
+          faults: p.faults,
+          ownerHash: await ownerOf(c),
+          pacingMs: 0,
+          ...(p.ingest ? { ingest: p.ingest } : {}),
+          ...(onEvent ? { onEvent } : {}),
+        });
+        return { ok: true, runId: res.runId, report: res.report, error: res.error, ...(p.ingest ? { ingest: p.ingest } : {}) };
+      } finally {
+        active--;
+      }
+    },
+  });
 
   app.onError((err, c) => {
     console.error(`unhandled ${err.name}`);

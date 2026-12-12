@@ -138,22 +138,24 @@ export interface CompactReceipt {
   truncated: boolean;
 }
 
-export interface EvidenceCheck {
+export interface EvidenceCheck<T extends string = ToolName> {
   receiptId: string;
   quote: string;
   ok: boolean;
   reason?: string;
-  tool?: ToolName;
+  tool?: T;
 }
 
 export type VerificationStatus = "verified" | "unsupported" | "rejected";
 
-export interface VerificationResult {
+export interface VerificationResult<T extends string = ToolName> {
   hypothesis: Hypothesis;
   status: VerificationStatus;
-  checks: EvidenceCheck[];
+  checks: EvidenceCheck<T>[];
   notes: string[];
   score: number;
+  /** Numbers in the claim that no verified quote contains. */
+  ungrounded: string[];
 }
 
 export type Risk = "low" | "medium" | "high" | "critical";
