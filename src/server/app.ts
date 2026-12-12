@@ -4,11 +4,13 @@ import { bodyLimit } from "hono/body-limit";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import { applyDecision, type DecisionOutcome, verifyAuditChain } from "../core/audit";
+import { CustomIncidentSchema, IngestError, ingestIncident } from "../core/ingest";
+import { INCIDENT_LIMITS } from "../core/limits";
 import { type EnvLike, OpenAICompatibleReasoner } from "../core/llm";
 import { getScenario, type Scenario, SCENARIOS } from "../core/scenarios";
 import { SimulationReasoner } from "../core/sim";
 import { ownerHashOf, type RunSource, type RunStore } from "../core/store";
-import { type Fault, FAULTS, type Reasoner, type RunEvent } from "../core/types";
+import { type Fault, FAULTS, type IngestSummary, type Reasoner, type RunEvent } from "../core/types";
 import { launchRun, publicRecord, receiptsOf, RUN_ID_RE, StoreResolver } from "./runs";
 
 export const VERSION = "0.2.0";
@@ -130,6 +132,7 @@ export function createApp(opts: AppOptions = {}) {
     source: RunSource;
     faults: Fault[];
     pacingMs: number;
+    ingest?: IngestSummary;
   }
 
   const prepareBundled = (scenario: Scenario, faults: Fault[], pacingMs: number): Prepared => ({
@@ -158,6 +161,7 @@ export function createApp(opts: AppOptions = {}) {
           faults: p.faults,
           ownerHash,
           pacingMs: p.pacingMs,
+          ...(p.ingest ? { ingest: p.ingest } : {}),
           signal: controller.signal,
           onEvent: (e: RunEvent) => stream.writeSSE({ event: "run", id: String(e.seq), data: JSON.stringify(e) }),
         });
@@ -179,9 +183,10 @@ export function createApp(opts: AppOptions = {}) {
         faults: p.faults,
         ownerHash: await ownerOf(c),
         pacingMs: 0,
+        ...(p.ingest ? { ingest: p.ingest } : {}),
       });
       const { persisted: _persisted, ...body } = result;
-      return c.json(body, result.error ? 500 : 200);
+      return c.json(p.ingest ? { ...body, ingest: p.ingest } : body, result.error ? 500 : 200);
     } finally {
       active--;
     }
@@ -197,7 +202,7 @@ export function createApp(opts: AppOptions = {}) {
 
   app.get("/api/config", (c) => {
     const r = factory(env<EnvLike>(c));
-    return c.json({ mode: r.mode, model: r.model, faults: FAULTS, version: VERSION, store: storeOf(c).kind });
+    return c.json({ mode: r.mode, model: r.model, faults: FAULTS, version: VERSION, store: storeOf(c).kind, limits: INCIDENT_LIMITS });
   });
 
   app.get("/api/scenarios", (c) =>
@@ -232,6 +237,45 @@ export function createApp(opts: AppOptions = {}) {
     const denied = admit(c);
     if (denied) return c.json({ error: denied }, 429);
     return runSync(c, prepareBundled(req.scenario, req.faults, 0));
+  });
+
+  /** Validates and ingests a pasted incident. Returns a ready-to-run Prepared or an HTTP error response. */
+  const prepareCustom = async (c: Context): Promise<{ ok: true; p: Prepared } | { ok: false; res: Response }> => {
+    const parsed = await readJson(c);
+    if (!parsed.ok) return { ok: false, res: c.json({ error: "body must be JSON" }, 400) };
+    const body = (parsed.body ?? {}) as Record<string, unknown>;
+    const pace = body.pace;
+    delete body.pace;
+    const input = CustomIncidentSchema.safeParse(body);
+    if (!input.success) return { ok: false, res: c.json({ error: "invalid incident", issues: formatZodIssues(input.error) }, 400) };
+    try {
+      const { scenario, summary } = await ingestIncident(input.data);
+      return {
+        ok: true,
+        p: { scenario, source: { kind: "custom", scenarioId: scenario.id, title: scenario.title }, faults: input.data.faults ?? [], pacingMs: pace === 0 ? 0 : pacing, ingest: summary },
+      };
+    } catch (e) {
+      if (e instanceof IngestError) return { ok: false, res: c.json({ error: e.message }, 422) };
+      throw e;
+    }
+  };
+
+  const customLimit = bodyLimit({ maxSize: INCIDENT_LIMITS.bodyBytes, onError: (c) => c.json({ error: `incident body must be at most ${INCIDENT_LIMITS.bodyBytes / 1024} KB` }, 413) });
+
+  app.post("/api/runs/custom", customLimit, async (c) => {
+    const prep = await prepareCustom(c);
+    if (!prep.ok) return prep.res;
+    const denied = admit(c);
+    if (denied) return c.json({ error: denied }, 429);
+    return runSync(c, prep.p);
+  });
+
+  app.post("/api/runs/custom/stream", customLimit, async (c) => {
+    const prep = await prepareCustom(c);
+    if (!prep.ok) return prep.res;
+    const denied = admit(c);
+    if (denied) return c.json({ error: denied }, 429);
+    return streamRun(c, prep.p);
   });
 
   app.get("/api/runs", async (c) => {
