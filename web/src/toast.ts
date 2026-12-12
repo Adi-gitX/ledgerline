@@ -7,7 +7,7 @@ import { h } from "./dom";
  */
 
 export interface ToastOptions {
-  tone?: "info" | "warn" | "error";
+  tone?: "info" | "ok" | "warn" | "error";
   message: string;
   action?: { label: string; run: () => void };
 }
@@ -64,12 +64,12 @@ function dismiss(el: HTMLElement): void {
 export function toast(opts: ToastOptions): void {
   const root = ensureRegion();
   const tone = opts.tone ?? "info";
-  const close = h("button", { class: "btn-line small", type: "button", "aria-label": "Dismiss notification" }, "Dismiss");
+  const close = h("button", { class: "btn btn-line small", type: "button", "aria-label": "Dismiss notification" }, "Dismiss");
   const el = h("div", { class: `toast ${tone}`, role: tone === "error" ? "alert" : "status" }, h("p", {}, opts.message));
   const actions = h("div", { class: "toast-actions" });
   if (opts.action) {
     const { label, run } = opts.action;
-    const b = h("button", { class: "btn-line small", type: "button" }, label);
+    const b = h("button", { class: "btn btn-line small", type: "button" }, label);
     b.addEventListener("click", () => {
       run();
       dismiss(el);

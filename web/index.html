@@ -1,136 +1,265 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="theme-color" content="#0b0f12" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f6f6f7" />
     <title>Ledgerline: evidence-first incident investigation</title>
     <meta name="description" content="Multi-agent incident investigation where every claim must quote a hashed tool receipt, pass a deterministic verifier and clear a policy gate before anyone acts on it." />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2032%2032'%3E%3Crect%20width%3D'32'%20height%3D'32'%20rx%3D'6'%20fill%3D'%230b0f12'%2F%3E%3Cpath%20d%3D'M9%207v18M9%209h14M9%2016h10'%20stroke%3D'%23a1adb7'%20stroke-width%3D'2.4'%20fill%3D'none'%20stroke-linecap%3D'square'%2F%3E%3Cpath%20d%3D'M9%2023h14'%20stroke%3D'%23c6f46d'%20stroke-width%3D'2.4'%20stroke-linecap%3D'square'%2F%3E%3C%2Fsvg%3E" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2032%2032'%3E%3Crect%20width%3D'32'%20height%3D'32'%20rx%3D'8'%20fill%3D'%23111113'%2F%3E%3Cpath%20d%3D'M10%208v16M10%2010h12M10%2016h8'%20stroke%3D'%23ffffff'%20stroke-width%3D'2.4'%20fill%3D'none'%20stroke-linecap%3D'round'%2F%3E%3Cpath%20d%3D'M10%2022h12'%20stroke%3D'%2334c770'%20stroke-width%3D'2.4'%20stroke-linecap%3D'round'%2F%3E%3C%2Fsvg%3E" />
   </head>
   <body>
-    <a class="skip" href="#trace">Skip to the trace</a>
-    <header class="bar">
-      <a class="brand" href="/" aria-label="Ledgerline, start over">
-        <svg class="mark" viewBox="0 0 20 20" aria-hidden="true">
-          <path d="M5 3v14M5 5h10M5 10h7" class="mark-ink" />
-          <path d="M5 15h10" class="mark-signal" />
-        </svg>
-        <span class="wordmark">Ledgerline</span>
-      </a>
-      <div class="bar-context">
-        <span id="ctx-incident" class="ctx-title"></span>
-        <code id="ctx-id" class="ctx-id" translate="no"></code>
-        <div id="run-status" class="run-status" role="status"></div>
-      </div>
-      <div class="bar-actions">
-        <button id="approvals-pill" class="req" type="button" hidden></button>
-        <span id="mode" class="mode" role="status">Connecting…</span>
-        <button id="runs-open" class="tool-btn" type="button" aria-controls="runs-drawer"><span class="lbl">Recent runs</span> <span id="runs-count" class="count"></span></button>
-        <a id="source-link" class="tool-btn" href="https://github.com/Adi-gitX/ledgerline" target="_blank" rel="noopener"><span class="lbl">Source</span></a>
-      </div>
-    </header>
+    <a class="skip" href="#main">Skip to content</a>
+    <div class="app" id="app">
+      <aside class="side" id="side" aria-label="Navigation">
+        <div class="side-head">
+          <a class="brand" href="/" aria-label="Ledgerline, start over">
+            <span class="brand-tile" aria-hidden="true">
+              <svg viewBox="0 0 20 20"><path d="M6 4v12M6 5.5h8M6 10h5" class="mark-ink" /><path d="M6 14.5h8" class="mark-signal" /></svg>
+            </span>
+            <span class="wordmark">Ledgerline</span>
+          </a>
+          <button id="side-toggle" class="icon-btn" type="button" aria-label="Collapse the sidebar" aria-controls="side" aria-expanded="true"></button>
+        </div>
 
-    <main class="shell">
-      <aside class="nav" aria-label="Investigation setup">
-        <div class="nav-scroll">
-          <section class="nav-sec" aria-labelledby="h-incident">
-            <h2 id="h-incident">Incident</h2>
-            <div id="tabs" class="seg" role="tablist" aria-label="Incident source">
-              <button id="tab-bundled" class="seg-btn" role="tab" type="button" aria-controls="pane-bundled" aria-selected="true">Bundled</button>
-              <button id="tab-custom" class="seg-btn" role="tab" type="button" aria-controls="pane-custom" aria-selected="false" tabindex="-1">Paste your own</button>
+        <nav class="side-nav" aria-label="Views">
+          <p class="side-label">Workspace</p>
+          <a class="nav-item" id="nav-overview" href="#overview" data-view="overview"><span class="ni-ic" data-icon="overview"></span><span class="ni-l">Overview</span></a>
+          <a class="nav-item" id="nav-investigate" href="#investigate" data-view="investigate"><span class="ni-ic" data-icon="pipeline"></span><span class="ni-l">Investigation</span><span id="nav-live" class="ni-dot" hidden></span></a>
+          <a class="nav-item" id="nav-approvals" href="#approvals" data-view="investigate" data-tab="actions"><span class="ni-ic" data-icon="gate"></span><span class="ni-l">Approvals</span><span id="nav-approvals-count" class="badge warn" hidden></span></a>
+          <a class="nav-item" id="runs-open" href="#runs" data-view="runs"><span class="ni-ic" data-icon="history"></span><span class="ni-l">Run history</span><span id="runs-count" class="badge"></span></a>
+
+          <p class="side-label">Setup</p>
+          <a class="nav-item" id="nav-settings" href="#settings" data-view="settings"><span class="ni-ic" data-icon="settings"></span><span class="ni-l">Settings</span></a>
+          <button class="nav-item" id="theme-toggle" type="button"><span class="ni-ic" data-icon="appearance"></span><span class="ni-l">Appearance</span><span id="theme-state" class="ni-meta"></span></button>
+          <a class="nav-item" id="source-link" href="https://github.com/Adi-gitX/ledgerline" target="_blank" rel="noopener"><span class="ni-ic" data-icon="source"></span><span class="ni-l">Source</span><span class="ni-meta" data-icon="external"></span></a>
+
+          <p class="side-label">Recent runs</p>
+          <div id="side-runs" class="side-runs"></div>
+        </nav>
+
+        <div class="side-foot">
+          <div class="usage">
+            <div class="usage-top"><span id="mode" class="mode" role="status">Connecting…</span><span id="usage-n" class="usage-n"></span></div>
+            <div class="usage-bar" aria-hidden="true"><i id="usage-fill"></i></div>
+            <p id="usage-note" class="usage-note">Tool budget of the current run.</p>
+            <a class="btn btn-line full" href="#settings" data-view="settings" id="usage-cta">Use your own model key</a>
+          </div>
+        </div>
+      </aside>
+
+      <div class="main" id="main" tabindex="-1">
+        <header class="top">
+          <div class="crumb"><span id="crumb-ic" class="crumb-ic"></span><span id="crumb">Overview</span></div>
+          <div class="top-actions">
+            <div class="search" id="search-box">
+              <span data-icon="search"></span>
+              <input id="global-q" type="search" placeholder="Search incidents and runs…" aria-label="Search incidents and runs" autocomplete="off" aria-controls="search-results" aria-expanded="false" />
+              <kbd>⌘K</kbd>
+              <div id="search-results" class="search-results" role="listbox" hidden></div>
             </div>
-            <div id="pane-bundled" role="tabpanel" aria-labelledby="tab-bundled">
-              <div id="scenarios" class="incidents"></div>
-              <div class="brief">
-                <h3 class="label">Report the agents receive</h3>
-                <p id="incident" class="brief-text"></p>
+            <button id="top-new" class="btn btn-line" type="button"><span data-icon="sparkle"></span>New investigation</button>
+            <button id="approvals-pill" class="icon-btn bell" type="button" aria-label="No actions awaiting approval"><span data-icon="bell"></span><i class="bell-dot" hidden></i></button>
+          </div>
+        </header>
+
+        <!-- Overview -->
+        <section class="view" id="view-overview" aria-labelledby="h-overview">
+          <div class="page-head">
+            <div>
+              <h1 id="h-overview">Incident investigations</h1>
+              <p id="ov-sub" class="page-sub">Every conclusion quotes a hashed tool receipt and passes a deterministic verifier before you see it.</p>
+            </div>
+            <div class="page-actions">
+              <span class="chip-date"><span data-icon="calendar"></span><span id="today"></span></span>
+              <button id="ov-new" class="btn primary" type="button"><span data-icon="plus"></span>New investigation</button>
+            </div>
+          </div>
+
+          <div id="kpis" class="kpis" aria-label="Key figures"></div>
+
+          <div class="ov-row">
+            <section class="panel chart-panel" aria-labelledby="h-chart">
+              <div class="panel-head">
+                <div>
+                  <h2 id="h-chart">Evidence per run</h2>
+                  <p id="chart-sub" class="panel-sub">Receipts, retries and claims that did not verify, for the runs from this browser.</p>
+                </div>
+                <div id="chart-range" class="seg dark" role="group" aria-label="How many runs to show"></div>
+              </div>
+              <div id="chart" class="chart">
+                <div id="chart-canvas" class="chart-canvas" tabindex="0" role="group" hidden><div id="chart-ec" class="chart-ec"></div></div>
+                <div id="chart-empty" class="chart-empty"><p id="chart-empty-text">Loading the stored runs.</p><button id="chart-start" class="btn btn-line small" type="button" hidden>Start one</button></div>
+              </div>
+              <div class="chart-foot">
+                <div class="legend"><span><i class="lg receipts"></i>Receipts</span><span><i class="lg retries"></i>Retries</span><span><i class="lg rejected"></i>Not verified</span></div>
+                <span id="chart-avg" class="muted"></span>
+              </div>
+            </section>
+
+            <section class="panel hub-panel" aria-labelledby="h-hub">
+              <div class="panel-head">
+                <div>
+                  <h2 id="h-hub">Tool hub <span id="hub-live" class="pill ok"></span></h2>
+                  <p id="hub-sub" class="panel-sub">Tools the investigator can call. Every result becomes a receipt.</p>
+                </div>
+                <button id="hub-open" class="btn btn-line small" type="button">Evidence</button>
+              </div>
+              <div class="hub-legend"><span><i class="dot ok"></i>Called</span><span><i class="dot warn"></i>Retried or failed</span><span><i class="lg-line"></i>Not called</span></div>
+              <div id="hub" class="hub"><div id="hub-canvas" class="hub-canvas" aria-hidden="true"></div><div id="hub-nodes" class="hub-nodes"></div></div>
+            </section>
+          </div>
+
+          <section class="agents-sec" aria-labelledby="h-agents">
+            <div class="sec-head">
+              <div>
+                <h2 id="h-agents">Agents <span class="pill">7 in the pipeline</span></h2>
+                <p id="agents-sub" class="panel-sub"></p>
+              </div>
+              <div class="row">
+                <button id="agents-prev" class="icon-btn round" type="button" aria-label="Scroll agents left"></button>
+                <button id="agents-next" class="icon-btn round" type="button" aria-label="Scroll agents right"></button>
               </div>
             </div>
-            <div id="pane-custom" role="tabpanel" aria-labelledby="tab-custom" hidden>
-              <div id="custom" class="custom"></div>
+            <div id="agents" class="agents" tabindex="0" aria-label="Agents in the pipeline"></div>
+          </section>
+        </section>
+
+        <!-- Investigation -->
+        <section class="view" id="view-investigate" aria-labelledby="ctx-incident" hidden>
+          <div class="page-head">
+            <div class="ctx">
+              <h1 id="ctx-incident" class="ctx-title"></h1>
+              <div class="ctx-meta"><code id="ctx-id" class="ctx-id" translate="no"></code><div id="run-status" class="run-status" role="status"></div></div>
             </div>
-          </section>
-
-          <section class="nav-sec" aria-labelledby="h-faults">
-            <h2 id="h-faults">Failure injection</h2>
-            <p class="hint">Each switch breaks one thing on purpose, so you can watch the pipeline recover or refuse.</p>
-            <div id="faults" class="switches"></div>
-          </section>
-
-          <section class="nav-sec">
-            <details id="byok" class="byok"></details>
-          </section>
-
-          <section class="nav-sec">
-            <p id="foot" class="mode-note"></p>
-          </section>
-        </div>
-        <div class="nav-run">
-          <label class="switch-row compact"><input type="checkbox" id="pace" class="switch" checked /><span>Readable pacing <small>about 0.35 s between steps</small></span></label>
-          <button id="run" class="run" type="button">Run investigation</button>
+            <div class="page-actions">
+              <button id="inv-change" class="btn btn-line" type="button">Change incident</button>
+              <button id="run" class="btn primary" type="button">Run investigation</button>
+            </div>
+          </div>
           <p id="run-why" class="run-why" role="status"></p>
-        </div>
-      </aside>
 
-      <section class="work" aria-label="Investigation">
-        <section class="instrument" aria-labelledby="h-exec">
-          <i class="corner tl" aria-hidden="true"></i><i class="corner tr" aria-hidden="true"></i><i class="corner bl" aria-hidden="true"></i><i class="corner br" aria-hidden="true"></i>
-          <div class="inst-head">
-            <h2 id="h-exec">Execution</h2>
-            <p id="stage-hint" class="hint">Select a stage to filter the trace to it.</p>
-          </div>
-          <div id="graph" class="graph-wrap"></div>
-          <div id="stage-detail" class="stage-detail" hidden></div>
-        </section>
-        <div id="counters" class="telemetry" aria-label="Run telemetry"></div>
-        <section class="trace-panel" aria-label="Run trace and timeline">
-          <div class="trace-head">
-            <div id="view-tabs" class="seg small" role="tablist" aria-label="Run view">
-              <button id="view-trace" class="seg-btn" role="tab" type="button" aria-controls="trace" aria-selected="true">Trace</button>
-              <button id="view-timeline" class="seg-btn" role="tab" type="button" aria-controls="timeline" aria-selected="false" tabindex="-1">Timeline</button>
+          <div class="inv-grid">
+            <div class="inv-main">
+              <section class="panel instrument" aria-labelledby="h-exec">
+                <div class="panel-head">
+                  <div>
+                    <h2 id="h-exec">Execution</h2>
+                    <p id="stage-hint" class="panel-sub">Select a stage to filter the trace to it.</p>
+                  </div>
+                </div>
+                <div id="graph" class="graph-wrap"></div>
+                <div id="stage-detail" class="stage-detail" hidden></div>
+              </section>
+
+              <div id="counters" class="telemetry" aria-label="Run telemetry"></div>
+
+              <section class="panel trace-panel" aria-label="Run trace and timeline">
+                <div class="trace-head">
+                  <div id="view-tabs" class="seg" role="tablist" aria-label="Run view">
+                    <button id="view-trace" class="seg-btn" role="tab" type="button" aria-controls="trace" aria-selected="true">Trace</button>
+                    <button id="view-timeline" class="seg-btn" role="tab" type="button" aria-controls="timeline" aria-selected="false" tabindex="-1">Timeline</button>
+                  </div>
+                  <div id="trace-tools" class="trace-tools"></div>
+                </div>
+                <ol id="trace" class="trace" role="tabpanel" aria-labelledby="view-trace" aria-live="polite" tabindex="-1"></ol>
+                <div id="timeline" class="timeline" role="tabpanel" aria-labelledby="view-timeline" hidden></div>
+              </section>
             </div>
-            <div id="trace-tools" class="trace-tools"></div>
+
+            <aside class="panel inspector" aria-label="Findings, actions and evidence">
+              <div id="insp-tabs" class="insp-tabs" role="tablist" aria-label="Inspector">
+                <button id="tab-conclusion" class="insp-tab" role="tab" type="button" aria-controls="pane-conclusion" aria-selected="true">Conclusion</button>
+                <button id="tab-actions" class="insp-tab" role="tab" type="button" aria-controls="pane-actions" aria-selected="false" tabindex="-1">Actions <span id="actions-count" class="badge"></span></button>
+                <button id="tab-evidence" class="insp-tab" role="tab" type="button" aria-controls="pane-evidence" aria-selected="false" tabindex="-1">Evidence <span id="evidence-count" class="badge"></span></button>
+              </div>
+              <section id="pane-conclusion" class="insp-pane" role="tabpanel" aria-labelledby="tab-conclusion">
+                <div id="result" class="result"></div>
+              </section>
+              <section id="pane-actions" class="insp-pane" role="tabpanel" aria-labelledby="tab-actions" hidden>
+                <div id="actions" class="actions-pane"></div>
+              </section>
+              <section id="pane-evidence" class="insp-pane" role="tabpanel" aria-labelledby="tab-evidence" hidden>
+                <p class="hint">Every tool output is stored under a content hash. Agents can only cite what is in here.</p>
+                <div id="evidence" class="evidence"></div>
+                <div id="receipts" class="receipts"></div>
+              </section>
+            </aside>
           </div>
-          <ol id="trace" class="trace" role="tabpanel" aria-labelledby="view-trace" aria-live="polite" tabindex="-1"></ol>
-          <div id="timeline" class="timeline" role="tabpanel" aria-labelledby="view-timeline" hidden></div>
         </section>
-      </section>
 
-      <aside class="inspector" aria-label="Findings, actions and evidence">
-        <div id="insp-tabs" class="insp-tabs" role="tablist" aria-label="Inspector">
-          <button id="tab-conclusion" class="insp-tab" role="tab" type="button" aria-controls="pane-conclusion" aria-selected="true">Conclusion</button>
-          <button id="tab-actions" class="insp-tab" role="tab" type="button" aria-controls="pane-actions" aria-selected="false" tabindex="-1">Actions <span id="actions-count" class="count"></span></button>
-          <button id="tab-evidence" class="insp-tab" role="tab" type="button" aria-controls="pane-evidence" aria-selected="false" tabindex="-1">Evidence <span id="evidence-count" class="count"></span></button>
-        </div>
-        <section id="pane-conclusion" class="insp-pane" role="tabpanel" aria-labelledby="tab-conclusion">
-          <div id="result" class="result"></div>
+        <!-- Run history -->
+        <section class="view" id="view-runs" aria-labelledby="h-runs" hidden>
+          <div class="page-head">
+            <div>
+              <h1 id="h-runs">Run history</h1>
+              <p class="page-sub">Runs started from this browser. Replay streams the stored events through the same view as a live run; Open goes straight to the result.</p>
+            </div>
+            <div class="page-actions"><button id="runs-refresh" class="btn btn-line" type="button">Refresh</button></div>
+          </div>
+          <section class="panel">
+            <div id="runs-list" class="runs-list"></div>
+            <p id="runs-store" class="hint runs-store"></p>
+          </section>
         </section>
-        <section id="pane-actions" class="insp-pane" role="tabpanel" aria-labelledby="tab-actions" hidden>
-          <div id="actions" class="actions-pane"></div>
-        </section>
-        <section id="pane-evidence" class="insp-pane" role="tabpanel" aria-labelledby="tab-evidence" hidden>
-          <p class="hint">Every tool output is stored under a content hash. Agents can only cite what is in here.</p>
-          <div id="evidence" class="evidence"></div>
-          <div id="receipts" class="receipts"></div>
-        </section>
-      </aside>
-    </main>
 
-    <div id="scrim" class="scrim" hidden></div>
-    <aside id="runs-drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="runs-title" hidden>
-      <div class="drawer-head">
-        <h2 id="runs-title">Recent runs</h2>
-        <div class="row">
-          <button id="runs-refresh" class="btn-line small" type="button">Refresh</button>
-          <button id="runs-close" class="btn-line small" type="button" aria-label="Close recent runs">Close</button>
-        </div>
+        <!-- Settings -->
+        <section class="view" id="view-settings" aria-labelledby="h-settings" hidden>
+          <div class="page-head">
+            <div>
+              <h1 id="h-settings">Settings</h1>
+              <p class="page-sub">How runs reason, and how this page looks. Nothing here is stored on the server.</p>
+            </div>
+          </div>
+          <div class="settings-grid">
+            <section class="panel" aria-labelledby="h-model">
+              <div class="panel-head"><div><h2 id="h-model">Model</h2><p id="foot" class="panel-sub"></p></div></div>
+              <details id="byok" class="byok" open></details>
+            </section>
+            <section class="panel" aria-labelledby="h-appearance">
+              <div class="panel-head"><div><h2 id="h-appearance">Appearance</h2><p class="panel-sub">Saved in this browser only.</p></div></div>
+              <div id="theme-seg" class="seg" role="radiogroup" aria-label="Theme"></div>
+            </section>
+          </div>
+        </section>
       </div>
-      <p class="hint">Runs started from this browser. Replay streams the stored events through the same view as a live run; Open goes straight to the result, the receipts and the approval audit trail.</p>
-      <p id="runs-store" class="hint"></p>
-      <div id="runs-list" class="runs-list"></div>
-    </aside>
+    </div>
+
+    <!-- New investigation -->
+    <div id="scrim" class="scrim" hidden></div>
+    <div id="modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" hidden>
+      <div class="modal-head">
+        <div>
+          <h2 id="modal-title">New investigation</h2>
+          <p class="panel-sub">Pick an incident. Seven agents investigate it; only verified claims reach the conclusion.</p>
+        </div>
+        <button id="modal-close" class="icon-btn" type="button" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="tabs" class="seg" role="tablist" aria-label="Incident source">
+          <button id="tab-bundled" class="seg-btn" role="tab" type="button" aria-controls="pane-bundled" aria-selected="true">Bundled</button>
+          <button id="tab-custom" class="seg-btn" role="tab" type="button" aria-controls="pane-custom" aria-selected="false" tabindex="-1">Paste your own</button>
+        </div>
+        <div id="pane-bundled" role="tabpanel" aria-labelledby="tab-bundled">
+          <p class="field-label">Incident</p>
+          <div id="scenarios" class="chips"></div>
+          <p id="incident" class="brief-text"></p>
+        </div>
+        <div id="pane-custom" role="tabpanel" aria-labelledby="tab-custom" hidden>
+          <div id="custom" class="custom"></div>
+        </div>
+        <p class="field-label">Inject failures <span class="muted">optional</span></p>
+        <div id="faults" class="tiles"></div>
+        <p id="fault-desc" class="hint fault-desc"></p>
+        <label class="switch-row"><input type="checkbox" id="pace" class="switch" checked /><span>Readable pacing <small>about 0.35 s between steps, so you can watch it</small></span></label>
+      </div>
+      <div class="modal-foot">
+        <p id="modal-why" class="run-why" role="status"></p>
+        <button id="modal-cancel" class="btn btn-line" type="button">Cancel</button>
+        <button id="modal-run" class="btn primary" type="button">Start investigation</button>
+      </div>
+    </div>
 
     <script type="module" src="/src/main.ts"></script>
   </body>

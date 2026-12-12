@@ -3,29 +3,33 @@ import type { AgentName, Fault, Report, RunEvent } from "../../src/core/types";
 import { api, ApiError, type AppConfig, type PublicRun, type ScenarioInfo, streamRun } from "./api";
 import { byokActive, onByokChange, renderByok } from "./byok";
 import { customFields, customPayload, loadSample, onCustomValidity, renderCustom } from "./custom";
-import { $, h } from "./dom";
-import { evidenceFilter, onEvidenceFilter, renderEvidence, resetEvidence, setEvidenceFilter } from "./evidence";
+import { $, h, timeAgo } from "./dom";
+import { evidenceFilter, onEvidenceFilter, renderEvidence, resetEvidence, setEvidenceFilter, usedSlots } from "./evidence";
 import { onStageSelect, renderGraph, selectedStage, selectStage, STAGE_LABEL, STAGE_ROLE, STATE_WORD, watchGraphSize } from "./graph";
-import { icon } from "./icons";
+import { hydrateIcons, icon, type IconName } from "./icons";
 import { initInspector, setInspectorTab } from "./inspector";
 import { filterLedger, focusReceipt, ledgerCounts, renderLedger, resetLedger } from "./ledger";
 import { AGENT_ORDER, applyEvent, createView, type RunView } from "./model";
+import { initOverview, renderOverview, setOverviewRuns } from "./overview";
 import { clearResult, failedResult, idleResult, loadingResult, onRunUpdated, showResult, updateResultContext } from "./result";
-import { initRunsDrawer, onOpenRun, refreshRuns } from "./runs";
+import { initRuns, onOpenRun, onRunsLoaded, recentRuns, refreshRuns, statusWord } from "./runs";
+import { closeModal, currentView, initShell, onViewChange, openModal, setSearchSource, setView } from "./shell";
 import { markLiveStart, renderStatus } from "./status";
 import { renderTelemetry } from "./telemetry";
+import { initTheme } from "./theme";
 import { fmtMs, renderTimeline } from "./timeline";
+import { toast } from "./toast";
 import { eventsFor, initTraceTools, onCite, onTraceAgent, renderTrace, resetTrace, setAgentFilter, setTraceToolsVisible, traceNotice } from "./trace";
 
-const FAULT_INFO: Record<Fault, { label: string; desc: string }> = {
-  hallucinated_citation: { label: "Hallucinated citation", desc: "The analyst adds a quote and a number that exist in no receipt. Expect a rejection and a revision round." },
-  malformed_output: { label: "Malformed model output", desc: "The first analyst reply is truncated JSON. Expect a schema repair retry." },
-  tool_timeout: { label: "Tool timeout", desc: "The first metric query hangs past its deadline. Expect a timeout, backoff and retry." },
-  rate_limit: { label: "Provider 429", desc: "The first model call is rate limited. Expect a Retry-After backoff." },
-  unsafe_action: { label: "Unsafe action", desc: "The remediator suggests DROP TABLE. Expect the guardian to block it, and a 409 if anyone tries to approve it." },
+const FAULT_INFO: Record<Fault, { label: string; icon: IconName; desc: string }> = {
+  hallucinated_citation: { label: "Hallucinated citation", icon: "fail", desc: "Hallucinated citation: the analyst adds a quote and a number that exist in no receipt, so expect a rejection and a revision round." },
+  malformed_output: { label: "Malformed output", icon: "warn", desc: "Malformed output: the first analyst reply is truncated JSON, so expect a schema repair retry." },
+  tool_timeout: { label: "Tool timeout", icon: "wait", desc: "Tool timeout: the first metric query hangs past its deadline, so expect a timeout, backoff and retry." },
+  rate_limit: { label: "Provider 429", icon: "retry", desc: "Provider 429: the first model call is rate limited, so expect a Retry-After backoff." },
+  unsafe_action: { label: "Unsafe action", icon: "blocked", desc: "Unsafe action: the remediator suggests DROP TABLE, so expect the guardian to block it and a 409 if anyone tries to approve it." },
 };
 
-const IDLE_TRACE = "Pick an incident and press Run investigation. Every event the agents emit streams here in order: plans, tool calls, receipts, verdicts and policy decisions.";
+const IDLE_TRACE = "Start an investigation and every event the agents emit streams here in order: plans, tool calls, receipts, verdicts and policy decisions.";
 
 const ui = {
   config: null as AppConfig | null,
@@ -53,29 +57,48 @@ function paint(): void {
   renderApprovals(v);
   renderContext(v);
   renderStageDetail(v);
+  renderUsage(v);
   updateResultContext(v.verdicts, v.receipts);
   $("#evidence-count").textContent = v.receiptOrder.length ? String(v.receiptOrder.length) : "";
   if (ui.panel === "timeline") renderTimeline(v);
+  renderOverview(v, currentView() === "overview");
 }
 
-/** Toolbar request: how many proposed actions wait on a person, and a way to get to them. */
+/** How many proposed actions wait on a person: the bell, the sidebar badge and the inspector tab. */
 function renderApprovals(v: RunView): void {
-  const pill = $("#approvals-pill");
   const actions = v.report?.actions ?? [];
   const pending = actions.filter((a) => a.approval.state === "pending_approval").length;
-  pill.hidden = !pending;
-  if (pending) pill.replaceChildren(icon("gate", 13), `${pending} awaiting approval`);
+  const bell = $("#approvals-pill");
+  const label = pending ? `${pending} action${pending === 1 ? "" : "s"} awaiting approval` : "No actions awaiting approval";
+  bell.setAttribute("aria-label", label);
+  bell.title = label;
+  $(".bell-dot").hidden = !pending;
+  const nav = $("#nav-approvals-count");
+  nav.textContent = pending ? String(pending) : "";
+  nav.hidden = !pending;
   const count = $("#actions-count");
   count.textContent = pending ? String(pending) : actions.length ? String(actions.length) : "";
-  count.className = `count${pending ? " wait" : ""}`;
+  count.className = `badge${pending ? " warn" : ""}`;
 }
 
 function goToApprovals(): void {
-  setInspectorTab("actions", { reveal: true });
+  setView("investigate", { tab: "actions" });
   requestAnimationFrame(() => {
     const operator = document.getElementById("operator") as HTMLInputElement | null;
     (operator && !operator.value ? operator : document.querySelector<HTMLButtonElement>("#approvals .btn.approve"))?.focus();
   });
+}
+
+/** The sidebar card: the open run's tool calls against the per-run budget the server announced. */
+function renderUsage(v: RunView): void {
+  const budget = v.evidence.budget;
+  const used = usedSlots(v.evidence);
+  $("#usage-n").textContent = budget !== null ? `${used}/${budget}` : v.runId ? String(used) : "";
+  $("#usage-fill").style.transform = `scaleX(${budget ? Math.min(1, used / budget) : 0})`;
+  $("#usage-note").textContent = v.runId
+    ? `Tool calls in the open run${v.evidence.cached ? `, plus ${v.evidence.cached} free cache hit${v.evidence.cached === 1 ? "" : "s"}` : ""}.`
+    : "Tool calls per run appear here once a run is open. Cache hits are free.";
+  $("#nav-live").hidden = !ui.controller;
 }
 
 function incidentTitle(): string {
@@ -111,7 +134,7 @@ function renderStageDetail(v: RunView): void {
   facts.push([String(eventsFor(v, a)), "events"]);
   if (v.nodeNotes[a]) facts.push([v.nodeNotes[a], ""]);
   if (v.nodeWarnings[a]) facts.push([String(v.nodeWarnings[a]), v.nodeWarnings[a] === 1 ? "retry" : "retries"]);
-  const clear = h("button", { class: "btn-line small", type: "button" }, icon("close", 12), "Clear");
+  const clear = h("button", { class: "btn btn-line small", type: "button" }, icon("close", 12), "Clear");
   clear.addEventListener("click", () => selectStage(null));
   box.hidden = false;
   box.replaceChildren(
@@ -151,7 +174,7 @@ function renderMode(): void {
   const byok = byokActive();
   const cfg = ui.config;
   const live = (model: string, note: string) => {
-    mode.replaceChildren(h("span", { class: "dot", "aria-hidden": "true" }), "Live", h("span", { class: "model", translate: "no" }, model));
+    mode.replaceChildren(h("span", { class: "dot ok", "aria-hidden": "true" }), "Live", h("span", { class: "model", translate: "no" }, model));
     mode.className = "mode live";
     mode.title = note;
   };
@@ -162,10 +185,11 @@ function renderMode(): void {
     mode.className = "mode sim";
     mode.title = "Deterministic heuristics stand in for the model. Tools, receipts, verification, retries and policy are the real code.";
   }
+  $("#usage-cta").textContent = byok ? "Manage your model key" : cfg?.mode === "llm" ? "Model settings" : "Use your own model key";
   $("#foot").textContent =
     byok || cfg?.mode === "llm"
       ? "Live mode: the planner, investigator, analyst and remediator call a model. Verification, policy and reporting stay deterministic code."
-      : "Simulation mode: the reasoning steps come from deterministic heuristics, not a model. Tool calls, receipts, verification, retries and policy checks are the real code paths. Add your own key above to use a model.";
+      : "Simulation mode: the reasoning steps come from deterministic heuristics, not a model. Tool calls, receipts, verification, retries and policy checks are the real code paths. Add your own key below to use a model.";
 }
 
 function renderScenarios(): void {
@@ -173,38 +197,58 @@ function renderScenarios(): void {
   $("#scenarios").replaceChildren(
     ...ui.scenarios.map((s) => {
       const on = s.id === ui.selected;
-      const b = h("button", { class: "incident", type: "button", "aria-pressed": String(on), disabled: busy }, h("strong", {}, s.title), h("code", { translate: "no" }, s.id));
+      const b = h("button", { class: "chip", type: "button", "aria-pressed": String(on), disabled: busy, "data-id": s.id }, icon(on ? "check" : "pipeline", 13), h("span", {}, s.title));
       b.addEventListener("click", () => {
         if (ui.controller) return;
         ui.selected = s.id;
         renderScenarios();
         renderContext(ui.view);
+        updateRunButton();
+        $(`#scenarios [data-id="${s.id}"]`)?.focus();
       });
       return b;
     }),
   );
-  $("#incident").textContent = ui.scenarios.find((s) => s.id === ui.selected)?.report ?? "";
+  const sc = ui.scenarios.find((s) => s.id === ui.selected);
+  $("#incident").replaceChildren(...(sc ? [h("code", { translate: "no" }, sc.id), h("span", {}, sc.report)] : []));
+}
+
+function renderFaultDesc(): void {
+  const picked = [...ui.faults];
+  $("#fault-desc").textContent = picked.length
+    ? picked.map((f) => FAULT_INFO[f]?.desc ?? f).join(" ")
+    : "None selected, so the run takes the happy path. Pick a failure to watch the retries, rejections and policy gate handle it.";
 }
 
 function renderFaults(faults: Fault[]): void {
   $("#faults").replaceChildren(
     ...faults.map((f) => {
-      const input = h("input", { type: "checkbox", class: "switch", value: f, "aria-describedby": `fault-${f}` }) as HTMLInputElement;
-      const row = h("label", { class: "switch-row" }, h("span", {}, h("strong", {}, FAULT_INFO[f]?.label ?? f), h("small", { id: `fault-${f}` }, FAULT_INFO[f]?.desc ?? "")), input);
+      const info = FAULT_INFO[f];
+      const input = h("input", { type: "checkbox", class: "sr-only", value: f }) as HTMLInputElement;
+      const tile = h(
+        "label",
+        { class: "tile" },
+        input,
+        h("span", { class: "tile-ic" }, icon(info?.icon ?? "warn", 16)),
+        h("span", { class: "tile-l" }, info?.label ?? f),
+        h("span", { class: "tile-check", "aria-hidden": "true" }, icon("check", 11)),
+      );
       input.addEventListener("change", () => {
         if (input.checked) ui.faults.add(f);
         else ui.faults.delete(f);
-        row.classList.toggle("on", input.checked);
+        tile.classList.toggle("on", input.checked);
+        renderFaultDesc();
       });
-      return row;
+      return tile;
     }),
   );
+  renderFaultDesc();
 }
 
 function setBusy(): void {
   const busy = !!ui.controller;
   for (const input of document.querySelectorAll<HTMLInputElement>("#faults input")) input.disabled = busy;
-  for (const b of document.querySelectorAll<HTMLButtonElement>("#scenarios .incident")) b.disabled = busy;
+  for (const b of document.querySelectorAll<HTMLButtonElement>("#scenarios .chip")) b.disabled = busy;
 }
 
 function setTab(tab: "bundled" | "custom"): void {
@@ -220,21 +264,27 @@ function setTab(tab: "bundled" | "custom"): void {
 }
 
 function updateRunButton(): void {
-  const run = $("#run") as HTMLButtonElement;
-  const why = $("#run-why");
+  const run = $<HTMLButtonElement>("#run");
+  const modalRun = $<HTMLButtonElement>("#modal-run");
   setBusy();
   if (ui.controller) {
     run.replaceChildren(icon("stop", 14), "Stop run");
     run.classList.add("stop");
     run.disabled = false;
-    why.textContent = "";
+    modalRun.disabled = true;
+    $("#run-why").textContent = "";
+    $("#modal-why").textContent = "A run is in progress. Stop it first.";
     return;
   }
   run.classList.remove("stop");
-  run.replaceChildren(icon("play", 14), ui.tab === "custom" ? "Investigate this incident" : "Run investigation");
+  run.replaceChildren(icon("play", 14), ui.view.runId ? "Run again" : "Run investigation");
   const blocked = ui.tab === "custom" ? !ui.customOk : !ui.selected;
+  const reason = ui.tab === "custom" ? (ui.customOk ? "" : ui.customReason) : ui.selected ? "" : "Pick an incident first.";
   run.disabled = blocked;
-  why.textContent = ui.tab === "custom" && !ui.customOk ? ui.customReason : "";
+  modalRun.disabled = blocked;
+  modalRun.replaceChildren(icon("play", 14), ui.tab === "custom" ? "Investigate this incident" : "Start investigation");
+  $("#run-why").textContent = reason;
+  $("#modal-why").textContent = reason;
 }
 
 function finishStream(): void {
@@ -242,16 +292,27 @@ function finishStream(): void {
   updateRunButton();
   renderStatus(ui.view, false);
   renderApprovals(ui.view);
+  renderUsage(ui.view);
   const v = ui.view;
-  if (v.report && v.runId) showResult({ runId: v.runId, report: v.report, audit: [], integrity: { ledgerRoot: v.report.ledgerRoot, auditHead: v.report.auditHead, valid: true }, verdicts: v.verdicts, receipts: v.receipts });
-  else if (v.error) failedResult("The run failed", v.error);
-  if (v.runId) history.replaceState(null, "", `?run=${v.runId}`);
+  if (v.report && v.runId) {
+    showResult({ runId: v.runId, report: v.report, audit: [], integrity: { ledgerRoot: v.report.ledgerRoot, auditHead: v.report.auditHead, valid: true }, verdicts: v.verdicts, receipts: v.receipts });
+    const pending = v.report.actions.filter((a) => a.approval.state === "pending_approval").length;
+    const showConclusion = () => setView("investigate", { tab: "conclusion" });
+    if (v.report.rootCause)
+      toast({
+        tone: "ok",
+        message: pending ? `Root cause verified. ${pending} action${pending === 1 ? " awaits" : "s await"} your approval.` : "Root cause verified. Every claim in it quotes a receipt.",
+        action: pending ? { label: "Review actions", run: goToApprovals } : { label: "View conclusion", run: showConclusion },
+      });
+    else toast({ tone: "warn", message: "Inconclusive: no claim survived verification, so nothing was guessed.", action: { label: "View conclusion", run: showConclusion } });
+  } else if (v.error) failedResult("The run failed", v.error);
+  if (v.runId) history.replaceState(null, "", `?run=${v.runId}${location.hash}`);
   void refreshRuns();
 }
 
 async function start(): Promise<void> {
   if (ui.controller) return;
-  const pace = ($("#pace") as HTMLInputElement).checked ? undefined : 0;
+  const pace = $<HTMLInputElement>("#pace").checked ? undefined : 0;
   const faults = [...ui.faults];
   const custom = ui.tab === "custom";
   if (!custom && !ui.selected) return;
@@ -262,6 +323,7 @@ async function start(): Promise<void> {
   ui.controller = new AbortController();
   markLiveStart();
   updateRunButton();
+  renderUsage(ui.view);
   const path = custom ? "/api/runs/custom/stream" : "/api/runs/stream";
   const body = custom ? { ...customPayload(), faults, ...(pace === 0 ? { pace } : {}) } : { scenario: ui.selected, faults, ...(pace === 0 ? { pace } : {}) };
   try {
@@ -283,7 +345,7 @@ async function start(): Promise<void> {
       failedResult(e.status === 429 ? "Rate limited" : "The server rejected this run", e.status === 429 ? `${e.message} Wait a moment and run again.` : `${e.message} Fix the input and run again.`);
     } else {
       traceNotice("bad", "The stream closed before the run finished. Check your connection and try again.");
-      failedResult("Connection lost", "The stream closed before the run finished. If the server kept going, the run appears under Recent runs.");
+      failedResult("Connection lost", "The stream closed before the run finished. If the server kept going, the run appears under Run history.");
     }
   }
   finishStream();
@@ -293,12 +355,21 @@ function stop(): void {
   ui.controller?.abort();
 }
 
+/** Starts from the dialog: closes it and moves to the investigation, where the run streams. */
+function startFromModal(): void {
+  if ($<HTMLButtonElement>("#modal-run").disabled) return;
+  closeModal(false);
+  setView("investigate");
+  void start();
+  requestAnimationFrame(() => $("#run").focus());
+}
+
 /** Opens a stored run. Replays its events through the same reducer as a live run, then shows its current approvals. */
 async function openRun(id: string, animate: boolean): Promise<void> {
   if (ui.controller) stop();
   if (selectedStage()) selectStage(null);
   reset();
-  loadingResult("Loading the stored run…");
+  loadingResult("Loading the stored run.");
   let detail;
   try {
     detail = await api.run(id);
@@ -308,7 +379,7 @@ async function openRun(id: string, animate: boolean): Promise<void> {
     return;
   }
   const { run, integrity } = detail;
-  history.replaceState(null, "", `?run=${run.id}`);
+  history.replaceState(null, "", `?run=${run.id}${location.hash}`);
   const finish = () => {
     // The stored record carries decisions made after the run; the run.completed event does not.
     if (run.report) {
@@ -318,6 +389,7 @@ async function openRun(id: string, animate: boolean): Promise<void> {
     } else if (run.status === "running") clearResult("This run is still in progress on the server. Open it again in a moment.");
     else if (run.error) failedResult(`This run ${run.status}`, run.error);
     else clearResult(`This run ${run.status} before the reporter finished, so there is no conclusion.`);
+    updateRunButton();
   };
   if (!animate) {
     for (const e of run.events) applyEvent(ui.view, e);
@@ -345,15 +417,47 @@ function syncRunFromServer(run: PublicRun): void {
   void refreshRuns();
 }
 
+function openNew(): void {
+  if (ui.controller) {
+    setView("investigate");
+    toast({ tone: "info", message: "A run is in progress. Stop it before starting another." });
+    return;
+  }
+  openModal();
+}
+
+function showRun(id: string, animate = false): void {
+  setView("investigate");
+  void openRun(id, animate);
+}
+
 let syncingFromTrace = false;
 
 async function init(): Promise<void> {
-  $("#runs-open").prepend(icon("history", 14));
-  $("#source-link").prepend(icon("source", 14));
-  initRunsDrawer();
+  initTheme();
+  hydrateIcons();
   initInspector();
+  initShell();
+  initRuns();
   initTraceTools();
   watchGraphSize();
+  initOverview({
+    openRun: (id) => showRun(id),
+    openAgent: (agent, panel) => {
+      setView("investigate");
+      setPanel(panel);
+      selectStage(agent);
+    },
+    openTool: (tool) => {
+      setView("investigate", { tab: "evidence" });
+      setEvidenceFilter(tool);
+    },
+    newRun: openNew,
+  });
+  onViewChange((view) => {
+    renderOverview(ui.view, view === "overview");
+    if (view === "investigate") renderGraph(ui.view);
+  });
   onStageSelect((agent) => {
     if (!syncingFromTrace) setAgentFilter(agent);
     renderStageDetail(ui.view);
@@ -372,7 +476,11 @@ async function init(): Promise<void> {
     renderEvidence(ui.view, tool ? counts : undefined);
   });
   $("#approvals-pill").addEventListener("click", goToApprovals);
-  onOpenRun((id, animate) => void openRun(id, animate));
+  $("#hub-open").addEventListener("click", () => setView("investigate", { tab: "evidence" }));
+  for (const id of ["#top-new", "#ov-new", "#inv-change"]) $(id).addEventListener("click", openNew);
+  $("#modal-run").addEventListener("click", startFromModal);
+  onOpenRun((id, animate) => showRun(id, animate));
+  onRunsLoaded(setOverviewRuns);
   onRunUpdated(syncRunFromServer);
   onByokChange(renderMode);
   onCustomValidity((ok, reason) => {
@@ -381,6 +489,29 @@ async function init(): Promise<void> {
     updateRunButton();
     renderContext(ui.view);
   });
+  setSearchSource(() => [
+    ...ui.scenarios.map((s) => ({
+      kind: "incident" as const,
+      id: s.id,
+      title: s.title,
+      meta: "Bundled incident",
+      run: () => {
+        if (ui.controller) return openNew();
+        ui.selected = s.id;
+        setTab("bundled");
+        renderScenarios();
+        updateRunButton();
+        openModal();
+      },
+    })),
+    ...recentRuns().map((r) => ({
+      kind: "run" as const,
+      id: r.id,
+      title: r.title,
+      meta: `${statusWord(r.status)}, ${timeAgo(r.createdAt)}`,
+      run: () => showRun(r.id),
+    })),
+  ]);
   $("#tab-bundled").addEventListener("click", () => setTab("bundled"));
   $("#tab-custom").addEventListener("click", () => setTab("custom"));
   $("#tabs").addEventListener("keydown", (e) => {
@@ -423,10 +554,13 @@ async function init(): Promise<void> {
 
   const params = new URLSearchParams(location.search);
   const runId = params.get("run");
-  if (runId) void openRun(runId, false);
-  else if (params.get("sample") === "1") {
+  if (runId) {
+    if (!location.hash) setView("investigate", { push: false });
+    void openRun(runId, false);
+  } else if (params.get("sample") === "1") {
     setTab("custom");
     loadSample();
+    openModal();
   }
 }
 

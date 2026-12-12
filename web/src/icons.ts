@@ -1,7 +1,14 @@
 import {
+  Activity,
   ArrowDownToLine,
+  ArrowUpRight,
   Ban,
+  Bell,
+  BookOpen,
+  Calendar,
+  ChartLine,
   Check,
+  ChevronLeft,
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
@@ -11,18 +18,36 @@ import {
   Copy,
   createElement,
   Download,
+  FileDiff,
+  FileText,
   FlaskConical,
   History,
   Hourglass,
+  Info,
+  LayoutGrid,
+  Lightbulb,
   Link,
+  List,
+  ListChecks,
   Lock,
+  Monitor,
+  Moon,
+  PanelLeft,
   Play,
+  Plus,
   Receipt,
+  Rocket,
   RotateCw,
+  ScrollText,
   Search,
+  Settings,
+  Shield,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   Square,
+  Sun,
+  SunMoon,
   TriangleAlert,
   UserCheck,
   Wrench,
@@ -37,6 +62,8 @@ const ICONS = {
   history: History,
   source: CodeXml,
   chevron: ChevronRight,
+  left: ChevronLeft,
+  right: ChevronRight,
   collapse: ChevronsDownUp,
   expand: ChevronsUpDown,
   search: Search,
@@ -59,11 +86,50 @@ const ICONS = {
   receipt: Receipt,
   retry: RotateCw,
   follow: ArrowDownToLine,
+  overview: LayoutGrid,
+  pipeline: Activity,
+  settings: Settings,
+  appearance: SunMoon,
+  sun: Sun,
+  moon: Moon,
+  monitor: Monitor,
+  external: ArrowUpRight,
+  sparkle: Sparkles,
+  bell: Bell,
+  calendar: Calendar,
+  plus: Plus,
+  panel: PanelLeft,
+  info: Info,
+  // Tools
+  search_logs: ScrollText,
+  get_deploys: Rocket,
+  get_config_diff: FileDiff,
+  list_metrics: List,
+  query_metric: ChartLine,
+  read_runbook: BookOpen,
+  // Agents
+  planner: ListChecks,
+  investigator: Search,
+  analyst: Lightbulb,
+  verifier: ShieldCheck,
+  remediator: Wrench,
+  guardian: Shield,
+  reporter: FileText,
 } satisfies Record<string, IconNode>;
 
 export type IconName = keyof typeof ICONS;
 
+export const hasIcon = (name: string): name is IconName => name in ICONS;
+
 export function icon(name: IconName, size = 14): SVGElement {
   const el = createElement(ICONS[name], { width: size, height: size, "stroke-width": 1.75, "aria-hidden": "true", focusable: "false", class: "icon" });
   return el as unknown as SVGElement;
+}
+
+/** Fills every empty element marked data-icon="name" in the static page. */
+export function hydrateIcons(root: ParentNode = document): void {
+  for (const el of root.querySelectorAll<HTMLElement>("[data-icon]")) {
+    const name = el.dataset.icon ?? "";
+    if (!el.firstChild && hasIcon(name)) el.append(icon(name, Number(el.dataset.size) || 15));
+  }
 }

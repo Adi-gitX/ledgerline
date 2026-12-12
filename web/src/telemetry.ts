@@ -22,7 +22,17 @@ const PRIMARY: Measure[] = [
   { key: "tools", label: "Tool calls", value: (v) => usedSlots(v.evidence), unit: (v) => (v.evidence.budget === null ? "" : `of ${v.evidence.budget}`) },
   { key: "receipts", label: "Receipts", value: (v) => v.receiptOrder.length },
   { key: "verified", label: "Claims verified", value: (v) => v.verified, tone: (n) => (n ? "ok" : "") },
-  { key: "rejected", label: "Claims rejected", value: (v) => v.counters.rejected, tone: (n) => (n ? "bad" : "") },
+  {
+    key: "rejected",
+    label: "Not verified",
+    value: (v) => v.counters.rejected,
+    unit: (v) => {
+      const rejected = Object.values(v.rejectedByRound).reduce((a, b) => a + b, 0);
+      const unsupported = Math.max(0, v.counters.rejected - rejected);
+      return v.counters.rejected ? `${rejected} rejected, ${unsupported} unsupported` : "";
+    },
+    tone: (n) => (n ? "bad" : ""),
+  },
 ];
 const EXCEPTIONS: Measure[] = [
   { key: "cached", label: "cache hits", one: "cache hit", value: (v) => v.counters.cached },

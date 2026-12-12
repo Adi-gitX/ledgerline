@@ -37,7 +37,7 @@ export function idleResult(): void {
   $("#result").replaceChildren(
     h(
       "div",
-      { class: "idle" },
+      { class: "idle-block" },
       h("p", { class: "idle-statement" }, "Every conclusion has a receipt."),
       h("p", { class: "lead" }, "Seven agents investigate the incident. A claim reaches this panel only if it quotes a hashed tool receipt and passes a deterministic verifier. A fix reaches an operator only after a policy gate."),
       h(
@@ -90,13 +90,24 @@ function block(title: string, hint: string | null, ...children: Child[]): HTMLEl
   return h("section", { class: "block" }, h("div", { class: "block-head" }, h("h3", {}, title), hint ? h("span", { class: "hint" }, hint) : null), ...children);
 }
 
-function scoreRow(score: number): HTMLElement {
-  return h(
-    "span",
-    { class: "score" },
-    h("span", { class: "scale", "aria-hidden": "true" }, h("i", { style: `transform: scaleX(${Math.max(0, Math.min(1, score))})` })),
-    h("b", {}, score.toFixed(2)),
-    h("span", { class: "muted" }, "of 1"),
+/**
+ * The evidence weight and how it was reached. The score comes from the verifier; the sum is shown
+ * only when the passing checks reproduce it, so the page never invents arithmetic.
+ */
+function weightBlock(f: Finding, verdict: VerdictView | undefined): HTMLElement {
+  const passing = verdict ? f.citations.filter((c) => verdict.checks.some((k) => k.ok && k.receiptId === c.receiptId && k.quote === c.quote)) : f.citations;
+  const tools = new Set(passing.map((c) => c.tool)).size;
+  const quotes = passing.length;
+  const raw = 0.25 * tools + 0.1 * quotes;
+  const matches = Math.round(Math.min(1, raw) * 100) / 100 === f.score;
+  return block(
+    "Evidence weight",
+    null,
+    h("p", { class: "weight" }, h("b", {}, f.score.toFixed(2)), h("span", { class: "muted" }, "of 1.00")),
+    matches
+      ? h("p", { class: "weight-sum" }, h("code", {}, `0.25 × ${tools} tool${tools === 1 ? "" : "s"} + 0.1 × ${quotes} quote${quotes === 1 ? "" : "s"} = ${raw.toFixed(2)}`), raw > 1 ? ", capped at 1.00" : "")
+      : null,
+    h("p", { class: "hint" }, SCORE_RULE),
   );
 }
 
@@ -142,14 +153,15 @@ function render(): void {
           h("dd", {}, rc.category.replaceAll("_", " ")),
           h("dt", {}, "Evidence"),
           h("dd", {}, `${rc.citations.length} quoted receipt${rc.citations.length === 1 ? "" : "s"} from ${tools} tool${tools === 1 ? "" : "s"}`),
-          h("dt", {}, "Evidence score"),
-          h("dd", {}, scoreRow(rc.score), h("span", { class: "hint" }, SCORE_RULE)),
+          h("dt", {}, "Evidence weight"),
+          h("dd", {}, `${rc.score.toFixed(2)} of 1.00, see below`),
           rc.suspectDeployId ? h("dt", {}, "Suspect deploy") : null,
           rc.suspectDeployId ? h("dd", {}, h("code", { translate: "no" }, rc.suspectDeployId)) : null,
         ),
       ),
     );
     parts.push(block("Verification", "Select a receipt id to open it", citations(rc, s.verdicts?.[rc.id], receipts)));
+    parts.push(weightBlock(rc, s.verdicts?.[rc.id]));
   } else {
     parts.push(
       h(
@@ -186,7 +198,7 @@ function render(): void {
   if (r.rejected.length) {
     parts.push(
       block(
-        `Rejected claims (${r.rejected.length})`,
+        `Not verified (${r.rejected.length})`,
         "None of these reached the report",
         h(
           "ul",
@@ -196,8 +208,8 @@ function render(): void {
               "li",
               {},
               h("div", { class: "claim-head" }, h("span", { class: `status ${x.status === "rejected" ? "bad" : "warn"}` }, icon(x.status === "rejected" ? "fail" : "warn", 12), x.status), h("code", {}, x.id), h("span", { class: "muted" }, `round ${x.round}`)),
-              h("p", { class: x.status === "rejected" ? "text struck" : "text" }, x.claim),
-              x.reasons.length ? h("ul", { class: "reasons" }, ...x.reasons.map((y) => h("li", {}, y))) : null,
+              h("p", { class: `text claimed${x.status === "rejected" ? " struck" : ""}` }, h("span", { class: "claimed-l" }, "Claimed: "), h("span", { class: "claimed-t" }, x.claim)),
+              x.reasons.length ? h("ul", { class: `reasons${x.status === "rejected" ? "" : " warn"}` }, ...x.reasons.map((y) => h("li", {}, y))) : null,
             ),
           ),
         ),
