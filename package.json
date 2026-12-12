@@ -1,0 +1,34 @@
+{
+  "name": "ledgerline",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Receipt-grounded multi-agent incident triage",
+  "scripts": {
+    "dev": "concurrently -k \"tsx watch src/server/node.ts\" \"vite\"",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "start": "tsx src/server/node.ts",
+    "test": "vitest run",
+    "deploy:cf": "npm run build && npx wrangler deploy",
+    "smoke": "tsx scripts/smoke.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.24",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "concurrently": "^10.1.0",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT",
+  "author": "Adithya Kammati"
+}
