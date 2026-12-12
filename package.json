@@ -1,6 +1,6 @@
 {
   "name": "ledgerline",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Receipt-grounded multi-agent incident triage",
@@ -11,7 +11,8 @@
     "start": "tsx src/server/node.ts",
     "test": "vitest run",
     "deploy:cf": "npm run build && npx wrangler deploy",
-    "smoke": "tsx scripts/smoke.ts"
+    "smoke": "tsx scripts/smoke.ts",
+    "e2e": "tsx scripts/e2e.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
