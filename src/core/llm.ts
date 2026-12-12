@@ -45,7 +45,10 @@ export class OpenAICompatibleReasoner implements Reasoner {
         ],
       }),
       signal,
+      // Never follow redirects: an allowlisted host must not be able to bounce us somewhere else.
+      redirect: "manual",
     });
+    if (res.status === 0 || (res.status >= 300 && res.status < 400)) throw new Error(`LLM provider answered with a redirect (${res.status}); refusing to follow it`);
     if (res.status === 429) throw new RateLimitError("LLM provider rate limited the request", parseRetryAfter(res.headers.get("retry-after")));
     if (res.status >= 500) throw new TransientError(`LLM provider returned ${res.status}`);
     if (!res.ok) throw new Error(`LLM provider error ${res.status}: ${(await res.text()).slice(0, 200)}`);
@@ -60,4 +63,6 @@ export interface EnvLike extends Record<string, unknown> {
   LLM_API_KEY?: string;
   LLM_BASE_URL?: string;
   LLM_MODEL?: string;
+  /** Comma separated extra hosts allowed for BYOK base URLs; "*" allows any public host. */
+  BYOK_ALLOWED_HOSTS?: string;
 }

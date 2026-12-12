@@ -11,6 +11,7 @@ import { getScenario, type Scenario, SCENARIOS } from "../core/scenarios";
 import { SimulationReasoner } from "../core/sim";
 import { ownerHashOf, type RunSource, type RunStore } from "../core/store";
 import { type Fault, FAULTS, type IngestSummary, type Reasoner, type RunEvent } from "../core/types";
+import { allowedHosts, makeRedactor, readByok, redactDeep } from "./byok";
 import { launchRun, publicRecord, receiptsOf, RUN_ID_RE, StoreResolver } from "./runs";
 
 export const VERSION = "0.2.0";
@@ -33,6 +34,15 @@ export interface AppOptions {
   runsPerMinutePerClient?: number;
   /** Fixed store, mainly for tests. Without it: KV when RUNS is bound, else in-memory. */
   store?: RunStore;
+  /** fetch used for BYOK provider calls. Tests inject a mock; production uses the global. */
+  byokFetch?: typeof fetch;
+}
+
+export interface ResolvedReasoner {
+  reasoner: Reasoner;
+  byok: boolean;
+  /** Redacts every LLM key this run could have touched. Undefined for simulation runs. */
+  sanitize?: (e: RunEvent) => RunEvent;
 }
 
 /** Best effort, per isolate. Put Cloudflare rate limiting rules in front for real traffic. */
@@ -121,6 +131,20 @@ export function createApp(opts: AppOptions = {}) {
 
   const storeOf = (c: Context): RunStore => stores.for(c.env as Record<string, unknown> | undefined);
 
+  /** Per request: the caller's own key wins over the server's; both are redacted from everything we emit. */
+  const resolveReasoner = (c: Context): { ok: true; r: ResolvedReasoner } | { ok: false; error: string } => {
+    const e = env<EnvLike>(c);
+    const byok = readByok((name) => c.req.header(name), e);
+    if (byok.kind === "error") return { ok: false, error: byok.error };
+    const reasoner =
+      byok.kind === "ok"
+        ? new OpenAICompatibleReasoner({ ...byok.config, ...(opts.byokFetch ? { fetchImpl: opts.byokFetch } : {}) })
+        : factory(e);
+    if (reasoner.mode !== "llm") return { ok: true, r: { reasoner, byok: false } };
+    const redact = makeRedactor([byok.kind === "ok" ? byok.config.apiKey : "", e.LLM_API_KEY ?? ""]);
+    return { ok: true, r: { reasoner, byok: byok.kind === "ok", sanitize: (ev) => redactDeep(ev, redact) } };
+  };
+
   const admit = (c: Context): string | null => {
     if (!limiter.allow(clientKey(c))) return "too many runs from this client, try again in a minute";
     if (active >= maxActive) return "server is busy, try again shortly";
@@ -143,8 +167,7 @@ export function createApp(opts: AppOptions = {}) {
   });
 
   /** Shared by the GET and POST streaming endpoints. Admission is checked by the caller. */
-  const streamRun = async (c: Context, p: Prepared) => {
-    const reasoner = factory(env<EnvLike>(c));
+  const streamRun = async (c: Context, p: Prepared, r: ResolvedReasoner) => {
     const store = storeOf(c);
     const ownerHash = await ownerOf(c);
     active++;
@@ -156,8 +179,9 @@ export function createApp(opts: AppOptions = {}) {
           store,
           scenario: p.scenario,
           source: p.source,
-          reasoner,
-          byok: false,
+          reasoner: r.reasoner,
+          byok: r.byok,
+          ...(r.sanitize ? { sanitize: r.sanitize } : {}),
           faults: p.faults,
           ownerHash,
           pacingMs: p.pacingMs,
@@ -171,15 +195,16 @@ export function createApp(opts: AppOptions = {}) {
     });
   };
 
-  const runSync = async (c: Context, p: Prepared) => {
+  const runSync = async (c: Context, p: Prepared, r: ResolvedReasoner) => {
     active++;
     try {
       const result = await launchRun({
         store: storeOf(c),
         scenario: p.scenario,
         source: p.source,
-        reasoner: factory(env<EnvLike>(c)),
-        byok: false,
+        reasoner: r.reasoner,
+        byok: r.byok,
+        ...(r.sanitize ? { sanitize: r.sanitize } : {}),
         faults: p.faults,
         ownerHash: await ownerOf(c),
         pacingMs: 0,
@@ -202,7 +227,8 @@ export function createApp(opts: AppOptions = {}) {
 
   app.get("/api/config", (c) => {
     const r = factory(env<EnvLike>(c));
-    return c.json({ mode: r.mode, model: r.model, faults: FAULTS, version: VERSION, store: storeOf(c).kind, limits: INCIDENT_LIMITS });
+    const hosts = allowedHosts(env<EnvLike>(c));
+    return c.json({ mode: r.mode, model: r.model, faults: FAULTS, version: VERSION, store: storeOf(c).kind, limits: INCIDENT_LIMITS, byok: { allowedHosts: hosts.hosts, anyPublicHost: hosts.any } });
   });
 
   app.get("/api/scenarios", (c) =>
@@ -212,9 +238,11 @@ export function createApp(opts: AppOptions = {}) {
   app.get("/api/runs/stream", async (c) => {
     const req = parseRunRequest(c.req.query("scenario"), c.req.query("faults"));
     if (!req.ok) return c.json({ error: req.error }, 400);
+    const rr = resolveReasoner(c);
+    if (!rr.ok) return c.json({ error: rr.error }, 400);
     const denied = admit(c);
     if (denied) return c.json({ error: denied }, 429);
-    return streamRun(c, prepareBundled(req.scenario, req.faults, c.req.query("pace") === "0" ? 0 : pacing));
+    return streamRun(c, prepareBundled(req.scenario, req.faults, c.req.query("pace") === "0" ? 0 : pacing), rr.r);
   });
 
   app.post("/api/runs/stream", bodyLimit({ maxSize: 8 * 1024, onError: (c) => c.json({ error: "body too large" }, 413) }), async (c) => {
@@ -223,9 +251,11 @@ export function createApp(opts: AppOptions = {}) {
     const body = (parsed.body ?? {}) as { scenario?: unknown; faults?: unknown; pace?: unknown };
     const req = parseRunRequest(body.scenario, body.faults);
     if (!req.ok) return c.json({ error: req.error }, 400);
+    const rr = resolveReasoner(c);
+    if (!rr.ok) return c.json({ error: rr.error }, 400);
     const denied = admit(c);
     if (denied) return c.json({ error: denied }, 429);
-    return streamRun(c, prepareBundled(req.scenario, req.faults, body.pace === 0 ? 0 : pacing));
+    return streamRun(c, prepareBundled(req.scenario, req.faults, body.pace === 0 ? 0 : pacing), rr.r);
   });
 
   app.post("/api/runs", bodyLimit({ maxSize: 8 * 1024, onError: (c) => c.json({ error: "body too large" }, 413) }), async (c) => {
@@ -234,9 +264,11 @@ export function createApp(opts: AppOptions = {}) {
     const body = (parsed.body ?? {}) as { scenario?: unknown; faults?: unknown };
     const req = parseRunRequest(body.scenario, body.faults);
     if (!req.ok) return c.json({ error: req.error }, 400);
+    const rr = resolveReasoner(c);
+    if (!rr.ok) return c.json({ error: rr.error }, 400);
     const denied = admit(c);
     if (denied) return c.json({ error: denied }, 429);
-    return runSync(c, prepareBundled(req.scenario, req.faults, 0));
+    return runSync(c, prepareBundled(req.scenario, req.faults, 0), rr.r);
   });
 
   /** Validates and ingests a pasted incident. Returns a ready-to-run Prepared or an HTTP error response. */
@@ -265,17 +297,21 @@ export function createApp(opts: AppOptions = {}) {
   app.post("/api/runs/custom", customLimit, async (c) => {
     const prep = await prepareCustom(c);
     if (!prep.ok) return prep.res;
+    const rr = resolveReasoner(c);
+    if (!rr.ok) return c.json({ error: rr.error }, 400);
     const denied = admit(c);
     if (denied) return c.json({ error: denied }, 429);
-    return runSync(c, prep.p);
+    return runSync(c, prep.p, rr.r);
   });
 
   app.post("/api/runs/custom/stream", customLimit, async (c) => {
     const prep = await prepareCustom(c);
     if (!prep.ok) return prep.res;
+    const rr = resolveReasoner(c);
+    if (!rr.ok) return c.json({ error: rr.error }, 400);
     const denied = admit(c);
     if (denied) return c.json({ error: denied }, 429);
-    return streamRun(c, prep.p);
+    return streamRun(c, prep.p, rr.r);
   });
 
   app.get("/api/runs", async (c) => {
