@@ -72,14 +72,14 @@ export function renderCustom(): void {
     field("runbook", "Runbook", { area: true, rows: 3, placeholder: "Owner: checkout-oncall\nIf errors follow a deploy, roll it back first." }),
   );
   $("#custom").replaceChildren(
-    h("p", { class: "hint tight" }, "Paste a real incident. It is turned into tool data and run through the exact same agents, verifier and policy engine."),
-    button("Load sample production crash", "mini ok wide", loadSample, { id: "load-sample" }),
+    h("p", { class: "hint" }, "Paste a real incident. It is turned into tool data and run through the exact same agents, verifier and policy engine."),
+    button("Load a sample production crash", "btn-line", loadSample, { id: "load-sample" }),
     field("title", "Title", { placeholder: "Checkout failing after release", max: L.titleMax }),
     field("report", "Incident report", { area: true, rows: 3, placeholder: "What you would post in the incident channel: symptoms, start time, affected service." }),
     field("service", "Service (optional)", { placeholder: "Inferred from the logs and report if empty", max: L.serviceMax }),
     field("logs", "Logs", { area: true, rows: 7, placeholder: "2026-12-12T10:04:12Z ERROR [checkout] upstream timeout after 2000ms\n{\"ts\":\"2026-12-12T10:04:13Z\",\"level\":\"error\",\"msg\":\"...\"}", hint: "Plain text, logfmt or JSON lines. At least one line needs a timestamp; stack traces are folded into their error." }),
     more,
-    h("div", { class: "meter-wrap" }, h("div", { class: "bar" }, h("div", { id: "custom-bar" })), h("small", { id: "custom-meter", class: "meter" }, "")),
+    h("div", { class: "meter-wrap" }, h("div", { class: "bar-track", "aria-hidden": "true" }, h("div", { id: "custom-bar" })), h("small", { id: "custom-meter", class: "meter" }, "")),
   );
   validate();
 }

@@ -32,11 +32,11 @@ export function renderTimeline(v: RunView): void {
       h(
         "div",
         { class: "tl-row" },
-        h("span", { class: `tl-label badge a-${span.agent}` }, label),
+        h("span", { class: "tl-label" }, label),
         h(
           "div",
           { class: "tl-track" },
-          bar(span.start, end, total, `agent a-${span.agent}${span.end === null ? " live" : ""}`, `${label}: ${fmtMs(end - span.start)}`),
+          bar(span.start, end, total, `agent${span.end === null && v.phase === "running" ? " live" : ""}`, `${label}: ${fmtMs(end - span.start)}`),
           ...marks.map((m) => h("span", { class: `tl-mark ${m.tone}`, style: `left:${((m.t / total) * 100).toFixed(3)}%`, title: `${m.label} at ${fmtMs(m.t)}` })),
         ),
         h("span", { class: "tl-dur" }, fmtMs(end - span.start)),
@@ -49,8 +49,8 @@ export function renderTimeline(v: RunView): void {
         h(
           "div",
           { class: "tl-row tool" },
-          h("span", { class: "tl-label mono" }, t.tool),
-          h("div", { class: "tl-track" }, bar(t.start, t.end, total, `tool${t.cached ? " cached" : ""}${t.attempts > 1 ? " retried" : ""}`, `${t.tool} -> ${t.receiptId}: ${meta}`)),
+          h("span", { class: "tl-label", translate: "no" }, t.tool),
+          h("div", { class: "tl-track" }, bar(t.start, t.end, total, `tool${t.cached ? " cached" : ""}${t.attempts > 1 ? " retried" : ""}`, `${t.tool} wrote ${t.receiptId}: ${meta}`)),
           h("span", { class: "tl-dur" }, t.cached ? "cached" : fmtMs(t.end - t.start)),
         ),
       );
@@ -59,10 +59,8 @@ export function renderTimeline(v: RunView): void {
   box.replaceChildren(
     h(
       "div",
-      { class: "tl-axis" },
-      h("span", {}, "0"),
-      h("span", {}, fmtMs(total / 2)),
-      h("span", {}, `${fmtMs(total)}${v.phase === "running" ? " so far" : ""}`),
+      { class: "tl-axis", "aria-hidden": "true" },
+      h("span", { class: "ax" }, h("span", {}, "0"), h("span", {}, fmtMs(total / 2)), h("span", {}, `${fmtMs(total)}${v.phase === "running" ? " so far" : ""}`)),
     ),
     ...rows,
     h(

@@ -3,81 +3,119 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ledgerline: receipt-grounded multi-agent incident triage</title>
-    <meta name="description" content="Multi-agent incident triage where every claim must quote a tool receipt, checked by a deterministic verifier, gated by a policy engine and approved through a hash-chained audit log." />
-    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2032%2032'%3E%3Crect%20width%3D'32'%20height%3D'32'%20rx%3D'8'%20fill%3D'%2310b981'%2F%3E%3Cpath%20d%3D'M9%209h4v11h10v4H9z'%20fill%3D'white'%2F%3E%3C%2Fsvg%3E" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0b0f12" />
+    <title>Ledgerline: evidence-first incident investigation</title>
+    <meta name="description" content="Multi-agent incident investigation where every claim must quote a hashed tool receipt, pass a deterministic verifier and clear a policy gate before anyone acts on it." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2032%2032'%3E%3Crect%20width%3D'32'%20height%3D'32'%20rx%3D'6'%20fill%3D'%230b0f12'%2F%3E%3Cpath%20d%3D'M9%207v18M9%209h14M9%2016h10'%20stroke%3D'%23a1adb7'%20stroke-width%3D'2.4'%20fill%3D'none'%20stroke-linecap%3D'square'%2F%3E%3Cpath%20d%3D'M9%2023h14'%20stroke%3D'%23c6f46d'%20stroke-width%3D'2.4'%20stroke-linecap%3D'square'%2F%3E%3C%2Fsvg%3E" />
   </head>
   <body>
-    <header class="top">
-      <div class="brand">
-        <span class="logo" aria-hidden="true">L</span>
-        <div>
-          <div class="name">Ledgerline</div>
-          <div class="tagline">Multi-agent incident triage where every claim has to show its receipt</div>
-        </div>
+    <a class="skip" href="#trace">Skip to the trace</a>
+    <header class="bar">
+      <a class="brand" href="/" aria-label="Ledgerline, start over">
+        <svg class="mark" viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M5 3v14M5 5h10M5 10h7" class="mark-ink" />
+          <path d="M5 15h10" class="mark-signal" />
+        </svg>
+        <span class="wordmark">Ledgerline</span>
+      </a>
+      <div class="bar-context">
+        <span id="ctx-incident" class="ctx-title"></span>
+        <code id="ctx-id" class="ctx-id" translate="no"></code>
+        <div id="run-status" class="run-status" role="status"></div>
       </div>
-      <div class="top-right">
+      <div class="bar-actions">
         <button id="approvals-pill" class="req" type="button" hidden></button>
-        <span id="mode" class="mode" role="status">connecting...</span>
-        <button id="runs-open" class="gh" type="button" aria-controls="runs-drawer">Recent runs <span id="runs-count" class="count"></span></button>
-        <a class="gh" href="https://github.com/Adi-gitX/ledgerline" target="_blank" rel="noopener">Source</a>
+        <span id="mode" class="mode" role="status">Connecting…</span>
+        <button id="runs-open" class="tool-btn" type="button" aria-controls="runs-drawer"><span class="lbl">Recent runs</span> <span id="runs-count" class="count"></span></button>
+        <a id="source-link" class="tool-btn" href="https://github.com/Adi-gitX/ledgerline" target="_blank" rel="noopener"><span class="lbl">Source</span></a>
       </div>
     </header>
 
-    <main class="layout">
-      <aside class="panel controls">
-        <h2>1. Choose an incident</h2>
-        <div id="tabs" class="tabs" role="tablist" aria-label="Incident source">
-          <button id="tab-bundled" class="tab" role="tab" type="button" aria-controls="pane-bundled" aria-selected="true">Bundled scenarios</button>
-          <button id="tab-custom" class="tab" role="tab" type="button" aria-controls="pane-custom" aria-selected="false" tabindex="-1">Paste your own</button>
+    <main class="shell">
+      <aside class="nav" aria-label="Investigation setup">
+        <div class="nav-scroll">
+          <section class="nav-sec" aria-labelledby="h-incident">
+            <h2 id="h-incident">Incident</h2>
+            <div id="tabs" class="seg" role="tablist" aria-label="Incident source">
+              <button id="tab-bundled" class="seg-btn" role="tab" type="button" aria-controls="pane-bundled" aria-selected="true">Bundled</button>
+              <button id="tab-custom" class="seg-btn" role="tab" type="button" aria-controls="pane-custom" aria-selected="false" tabindex="-1">Paste your own</button>
+            </div>
+            <div id="pane-bundled" role="tabpanel" aria-labelledby="tab-bundled">
+              <div id="scenarios" class="incidents"></div>
+              <div class="brief">
+                <h3 class="label">Report the agents receive</h3>
+                <p id="incident" class="brief-text"></p>
+              </div>
+            </div>
+            <div id="pane-custom" role="tabpanel" aria-labelledby="tab-custom" hidden>
+              <div id="custom" class="custom"></div>
+            </div>
+          </section>
+
+          <section class="nav-sec" aria-labelledby="h-faults">
+            <h2 id="h-faults">Failure injection</h2>
+            <p class="hint">Each switch breaks one thing on purpose, so you can watch the pipeline recover or refuse.</p>
+            <div id="faults" class="switches"></div>
+          </section>
+
+          <section class="nav-sec">
+            <details id="byok" class="byok"></details>
+          </section>
+
+          <section class="nav-sec">
+            <p id="foot" class="mode-note"></p>
+          </section>
         </div>
-        <section id="pane-bundled" role="tabpanel" aria-labelledby="tab-bundled">
-          <div id="scenarios" class="scenarios"></div>
-          <div class="incident-box">
-            <div class="label">Incident report the agents receive</div>
-            <p id="incident" class="incident"></p>
-          </div>
-        </section>
-        <section id="pane-custom" role="tabpanel" aria-labelledby="tab-custom" hidden>
-          <div id="custom" class="custom"></div>
-        </section>
-
-        <h2>2. Inject failures (optional)</h2>
-        <p class="hint">Each toggle breaks something on purpose so you can watch the pipeline recover or refuse.</p>
-        <div id="faults" class="faults"></div>
-
-        <details id="byok" class="byok"></details>
-
-        <label class="pace"><input type="checkbox" id="pace" checked /> Readable pacing (spaces agent steps about 0.35s apart)</label>
-        <button id="run" class="run" type="button">Run triage</button>
-        <p id="run-why" class="run-why" role="status"></p>
+        <div class="nav-run">
+          <label class="switch-row compact"><input type="checkbox" id="pace" class="switch" checked /><span>Readable pacing <small>about 0.35 s between steps</small></span></label>
+          <button id="run" class="run" type="button">Run investigation</button>
+          <p id="run-why" class="run-why" role="status"></p>
+        </div>
       </aside>
 
-      <section class="panel band" aria-label="Agent execution graph and run counters">
-        <div id="graph" class="graph-wrap"></div>
-        <div id="counters" class="counters"></div>
-      </section>
-
-      <section class="panel center">
-        <div class="trace-head">
-          <div id="view-tabs" class="seg" role="tablist" aria-label="Run view">
-            <button id="view-trace" class="seg-btn" role="tab" type="button" aria-controls="trace" aria-selected="true">Live trace</button>
-            <button id="view-timeline" class="seg-btn" role="tab" type="button" aria-controls="timeline" aria-selected="false" tabindex="-1">Timeline</button>
+      <section class="work" aria-label="Investigation">
+        <section class="instrument" aria-labelledby="h-exec">
+          <i class="corner tl" aria-hidden="true"></i><i class="corner tr" aria-hidden="true"></i><i class="corner bl" aria-hidden="true"></i><i class="corner br" aria-hidden="true"></i>
+          <div class="inst-head">
+            <h2 id="h-exec">Execution</h2>
+            <p id="stage-hint" class="hint">Select a stage to filter the trace to it.</p>
           </div>
-          <div id="run-status" class="run-status" role="status"></div>
-        </div>
-        <ol id="trace" class="trace" role="tabpanel" aria-labelledby="view-trace" aria-live="polite"></ol>
-        <div id="timeline" class="timeline" role="tabpanel" aria-labelledby="view-timeline" hidden></div>
+          <div id="graph" class="graph-wrap"></div>
+          <div id="stage-detail" class="stage-detail" hidden></div>
+        </section>
+        <div id="counters" class="telemetry" aria-label="Run telemetry"></div>
+        <section class="trace-panel" aria-label="Run trace and timeline">
+          <div class="trace-head">
+            <div id="view-tabs" class="seg small" role="tablist" aria-label="Run view">
+              <button id="view-trace" class="seg-btn" role="tab" type="button" aria-controls="trace" aria-selected="true">Trace</button>
+              <button id="view-timeline" class="seg-btn" role="tab" type="button" aria-controls="timeline" aria-selected="false" tabindex="-1">Timeline</button>
+            </div>
+            <div id="trace-tools" class="trace-tools"></div>
+          </div>
+          <ol id="trace" class="trace" role="tabpanel" aria-labelledby="view-trace" aria-live="polite" tabindex="-1"></ol>
+          <div id="timeline" class="timeline" role="tabpanel" aria-labelledby="view-timeline" hidden></div>
+        </section>
       </section>
 
-      <section class="panel right">
-        <h2>Result</h2>
-        <div id="result" class="result"></div>
-        <h2>Receipt ledger</h2>
-        <p class="hint">Every tool output is stored under a content hash. Agents can only cite what is in here.</p>
-        <div id="evidence" class="evidence"></div>
-        <div id="receipts" class="receipts"></div>
-      </section>
+      <aside class="inspector" aria-label="Findings, actions and evidence">
+        <div id="insp-tabs" class="insp-tabs" role="tablist" aria-label="Inspector">
+          <button id="tab-conclusion" class="insp-tab" role="tab" type="button" aria-controls="pane-conclusion" aria-selected="true">Conclusion</button>
+          <button id="tab-actions" class="insp-tab" role="tab" type="button" aria-controls="pane-actions" aria-selected="false" tabindex="-1">Actions <span id="actions-count" class="count"></span></button>
+          <button id="tab-evidence" class="insp-tab" role="tab" type="button" aria-controls="pane-evidence" aria-selected="false" tabindex="-1">Evidence <span id="evidence-count" class="count"></span></button>
+        </div>
+        <section id="pane-conclusion" class="insp-pane" role="tabpanel" aria-labelledby="tab-conclusion">
+          <div id="result" class="result"></div>
+        </section>
+        <section id="pane-actions" class="insp-pane" role="tabpanel" aria-labelledby="tab-actions" hidden>
+          <div id="actions" class="actions-pane"></div>
+        </section>
+        <section id="pane-evidence" class="insp-pane" role="tabpanel" aria-labelledby="tab-evidence" hidden>
+          <p class="hint">Every tool output is stored under a content hash. Agents can only cite what is in here.</p>
+          <div id="evidence" class="evidence"></div>
+          <div id="receipts" class="receipts"></div>
+        </section>
+      </aside>
     </main>
 
     <div id="scrim" class="scrim" hidden></div>
@@ -85,16 +123,15 @@
       <div class="drawer-head">
         <h2 id="runs-title">Recent runs</h2>
         <div class="row">
-          <button id="runs-refresh" class="mini" type="button">Refresh</button>
-          <button id="runs-close" class="mini" type="button" aria-label="Close recent runs">Close</button>
+          <button id="runs-refresh" class="btn-line small" type="button">Refresh</button>
+          <button id="runs-close" class="btn-line small" type="button" aria-label="Close recent runs">Close</button>
         </div>
       </div>
-      <p class="hint">Runs started from this browser. Replay streams the stored events through the same view as a live run; Open jumps straight to the result, the receipt ledger and the approval audit trail.</p>
+      <p class="hint">Runs started from this browser. Replay streams the stored events through the same view as a live run; Open goes straight to the result, the receipts and the approval audit trail.</p>
       <p id="runs-store" class="hint"></p>
-      <ul id="runs-list" class="runs-list"></ul>
+      <div id="runs-list" class="runs-list"></div>
     </aside>
 
-    <footer class="foot" id="foot"></footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

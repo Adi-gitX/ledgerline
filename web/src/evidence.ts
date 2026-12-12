@@ -121,7 +121,7 @@ export function renderEvidence(v: RunView, shownReceipts?: { shown: number; tota
   const parts: HTMLElement[] = [head, sub, meter, legend];
   if (filter) {
     const counts = shownReceipts ? `Showing ${shownReceipts.shown} of ${shownReceipts.total} receipts` : "Filtered";
-    const all = h("button", { class: "mini", type: "button" }, "Show all receipts");
+    const all = h("button", { class: "btn-line small", type: "button" }, "Show all receipts");
     all.addEventListener("click", () => setEvidenceFilter(null));
     parts.push(h("div", { class: "ev-foot" }, h("span", {}, `${counts}, from ${filter}.`), all));
   }

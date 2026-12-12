@@ -1,6 +1,7 @@
 import type { RunSummary } from "../../src/core/store";
 import { api, ApiError } from "./api";
 import { $, button, h, timeAgo } from "./dom";
+import { icon } from "./icons";
 
 /** Recent runs drawer: lists this browser's runs and opens one for replay. */
 
@@ -14,25 +15,22 @@ export function onOpenRun(fn: (id: string, animate: boolean) => void): void {
 const STATUS_CLASS: Record<string, string> = { resolved: "ok", awaiting_approval: "wait", inconclusive: "warn", running: "info", failed: "bad", aborted: "bad" };
 
 function row(r: RunSummary): HTMLElement {
+  const replay = button("", "btn-line small", () => open(r.id, true), { "aria-label": `Replay ${r.title}` });
+  replay.replaceChildren(icon("play", 12), "Replay");
+  const openBtn = button("Open", "btn-line small", () => open(r.id, false), { "aria-label": `Open ${r.title}` });
   return h(
-    "li",
-    { class: "run-row" },
+    "tr",
+    {},
+    h("td", {}, h("span", { class: "title" }, r.title), r.rootCause ? h("span", { class: "rc" }, r.rootCause) : null, h("code", { translate: "no" }, r.id)),
     h(
-      "div",
-      { class: "run-main" },
-      h("strong", {}, r.title),
-      h(
-        "div",
-        { class: "run-meta" },
-        h("span", { class: `chip ${STATUS_CLASS[r.status] ?? ""}${r.status === "running" || r.status === "awaiting_approval" ? " live" : ""}` }, r.status.replaceAll("_", " ")),
-        h("span", { class: "chip" }, r.sourceKind === "custom" ? "pasted" : r.scenarioId),
-        h("span", { class: "chip" }, r.mode === "llm" ? `${r.byok ? "your key: " : ""}${r.model}` : "simulation"),
-        r.pendingApprovals ? h("span", { class: "chip wait" }, `${r.pendingApprovals} awaiting approval`) : null,
-        h("small", { class: "muted" }, timeAgo(r.createdAt)),
-      ),
-      r.rootCause ? h("small", { class: "run-rc" }, r.rootCause) : null,
+      "td",
+      {},
+      h("span", { class: `run-state ${STATUS_CLASS[r.status] ?? ""}` }, r.status.replaceAll("_", " ")),
+      r.pendingApprovals ? h("span", { class: "rc" }, `${r.pendingApprovals} awaiting approval`) : null,
     ),
-    h("div", { class: "run-actions" }, button("Replay", "mini", () => open(r.id, true)), button("Open", "mini ok", () => open(r.id, false))),
+    h("td", {}, r.sourceKind === "custom" ? "pasted" : r.scenarioId, h("span", { class: "rc" }, r.mode === "llm" ? `${r.byok ? "your key, " : ""}${r.model}` : "simulation")),
+    h("td", { class: "when", title: r.createdAt }, timeAgo(r.createdAt)),
+    h("td", {}, h("div", { class: "ops" }, replay, openBtn)),
   );
 }
 
@@ -47,10 +45,19 @@ export async function refreshRuns(): Promise<void> {
     const { runs, store } = await api.runs();
     $("#runs-store").textContent =
       store === "kv" ? "Stored in Workers KV for 24 hours." : "Kept in this server's memory for up to 24 hours (newest 200). Without a KV binding, a Workers deployment may not see runs made on another instance.";
-    list.replaceChildren(...(runs.length ? runs.map(row) : [h("li", { class: "muted empty-runs" }, "No runs from this browser yet. Start one and it appears here.")]));
+    list.replaceChildren(
+      runs.length
+        ? h(
+            "table",
+            { class: "runs-table" },
+            h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Incident"), h("th", { scope: "col" }, "Outcome"), h("th", { scope: "col" }, "Source"), h("th", { scope: "col" }, "Started"), h("th", { scope: "col" }, h("span", { class: "sr-only" }, "Actions")))),
+            h("tbody", {}, ...runs.map(row)),
+          )
+        : h("p", { class: "runs-empty" }, "No runs from this browser yet. Start one and it appears here."),
+    );
     $("#runs-count").textContent = runs.length ? String(runs.length) : "";
   } catch (e) {
-    list.replaceChildren(h("li", { class: "error" }, e instanceof ApiError ? e.message : "Could not load runs."));
+    list.replaceChildren(h("p", { class: "runs-error", role: "alert" }, e instanceof ApiError ? e.message : "Could not load runs."));
   }
 }
 

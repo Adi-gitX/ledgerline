@@ -1,4 +1,5 @@
 import { $, button, h } from "./dom";
+import { icon } from "./icons";
 
 /**
  * Live LLM with the visitor's own key. The key lives only in this module's memory for the
@@ -29,15 +30,16 @@ export const onByokChange = (fn: () => void): void => void listeners.push(fn);
 const notify = () => listeners.forEach((fn) => fn());
 
 export function renderByok(allowedHosts: string[], anyHost: boolean): void {
-  const key = h("input", { type: "password", id: "byok-key", placeholder: "sk-...", autocomplete: "off", spellcheck: "false", "aria-label": "API key" }) as HTMLInputElement;
+  const key = h("input", { type: "password", id: "byok-key", placeholder: "sk-…", autocomplete: "off", spellcheck: "false", "aria-label": "API key" }) as HTMLInputElement;
   const base = h("input", { type: "url", id: "byok-base", value: PRESETS[0]!.baseUrl, autocomplete: "off", spellcheck: "false", "aria-label": "Base URL" }) as HTMLInputElement;
   const model = h("input", { type: "text", id: "byok-model", value: PRESETS[0]!.model, autocomplete: "off", spellcheck: "false", "aria-label": "Model" }) as HTMLInputElement;
   const status = h("p", { class: "byok-status", role: "status" });
+  const state = h("span", { class: "state" }, "Off");
   const presets = h(
     "div",
     { class: "presets" },
     ...PRESETS.map((p) =>
-      button(p.label, "mini", () => {
+      button(p.label, "btn-line small", () => {
         base.value = p.baseUrl;
         model.value = p.model;
       }),
@@ -47,27 +49,33 @@ export function renderByok(allowedHosts: string[], anyHost: boolean): void {
   const setStatus = () => {
     status.textContent = current ? `On: runs use ${current.model} with your key. Clear it to return to simulation.` : "Off: runs use the server's mode.";
     status.className = "byok-status" + (current ? " on" : "");
+    state.textContent = current ? "On" : "Off";
+    state.className = `state${current ? " on" : ""}`;
+  };
+  const fail = (msg: string) => {
+    status.textContent = msg;
+    status.className = "byok-status err";
   };
 
-  const use = button("Use my key", "mini ok", () => {
+  const use = button("Use my key", "btn approve", () => {
     const k = key.value.trim();
     let url: URL;
     try {
       url = new URL(base.value.trim());
     } catch {
-      status.textContent = "Base URL is not a valid URL.";
+      fail("Base URL is not a valid URL.");
       return;
     }
     if (k.length < 8 || /\s/.test(k)) {
-      status.textContent = "Paste a full API key (no spaces).";
+      fail("Paste a full API key (no spaces).");
       return;
     }
     if (url.protocol !== "https:") {
-      status.textContent = "Base URL must use https.";
+      fail("Base URL must use https.");
       return;
     }
     if (!anyHost && !allowedHosts.includes(url.hostname)) {
-      status.textContent = `This server only allows: ${allowedHosts.join(", ")}.`;
+      fail(`This server only allows: ${allowedHosts.join(", ")}.`);
       return;
     }
     current = { key: k, baseUrl: url.toString().replace(/\/$/, ""), model: model.value.trim() };
@@ -75,7 +83,7 @@ export function renderByok(allowedHosts: string[], anyHost: boolean): void {
     setStatus();
     notify();
   });
-  const clear = button("Clear key", "mini", () => {
+  const clear = button("Clear key", "btn-line", () => {
     current = null;
     key.value = "";
     setStatus();
@@ -83,7 +91,7 @@ export function renderByok(allowedHosts: string[], anyHost: boolean): void {
   });
 
   $("#byok").replaceChildren(
-    h("summary", {}, "Live LLM (bring your own key)"),
+    h("summary", {}, icon("chevron", 12), "Live model with your key", state),
     h("p", { class: "hint" }, "Your key stays in this tab's memory and is sent only as a request header on runs you start. The server never stores, logs or returns it. Closing or reloading the tab forgets it."),
     presets,
     h("label", { class: "field" }, h("span", {}, "API key"), key),

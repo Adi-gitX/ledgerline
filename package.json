@@ -15,8 +15,11 @@
     "e2e": "tsx scripts/e2e.ts"
   },
   "dependencies": {
+    "@fontsource-variable/geologica": "^5.3.1",
+    "@fontsource-variable/jetbrains-mono": "^5.3.1",
     "@hono/node-server": "^2.1.11",
     "hono": "^4.13.24",
+    "lucide": "^1.91.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {

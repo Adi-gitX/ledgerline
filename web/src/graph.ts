@@ -2,7 +2,14 @@ import type { AgentName } from "../../src/core/types";
 import { $, s } from "./dom";
 import { AGENT_ORDER, graphLabel, type RunView } from "./model";
 
-const LABELS: Record<AgentName, string> = {
+/**
+ * The execution instrument. Seven stages on one trace line, the two real feedback loops drawn as
+ * edges, and the receipt ledger as a rail underneath with one tick per receipt, wired to the stages
+ * that write, cite and check it. The SVG is laid out at the container's own pixel width, so text is
+ * never scaled; it is rebuilt from the view on every event, which keeps it a pure function of state.
+ */
+
+export const STAGE_LABEL: Record<AgentName, string> = {
   planner: "Planner",
   investigator: "Investigator",
   analyst: "Analyst",
@@ -11,145 +18,264 @@ const LABELS: Record<AgentName, string> = {
   guardian: "Guardian",
   reporter: "Reporter",
 };
-const ROLE: Record<AgentName, string> = {
-  planner: "scopes the incident",
-  investigator: "runs tools in parallel",
-  analyst: "cited hypotheses",
-  verifier: "no LLM",
+export const STAGE_ROLE: Record<AgentName, string> = {
+  planner: "scopes the work",
+  investigator: "runs tools",
+  analyst: "cites evidence",
+  verifier: "checks quotes",
   remediator: "proposes fixes",
-  guardian: "policy gate, no LLM",
-  reporter: "verified only, no LLM",
+  guardian: "policy gate",
+  reporter: "verified only",
 };
+export const STATE_WORD = { idle: "pending", active: "running", done: "done", warn: "done with retries", failed: "failed" } as const;
 
-const W = 116;
-const H = 58;
-const Y = 44;
-const X = (i: number) => 70 + i * 140;
-const cx = (a: AgentName) => X(AGENT_ORDER.indexOf(a));
+const MIN_W = 560;
+const H = 214;
+const LINE_Y = 60;
+const RAIL_Y = 194;
 
-const pillWidth = (text: string) => 10 + text.length * 7;
-
+let selected: AgentName | null = null;
+let onSelect: (agent: AgentName | null) => void = () => {};
+let last: RunView | null = null;
 let lastRun: string | null = null;
 const seen = new Map<AgentName, string>();
+/** Looping animations take a negative delay so their phase survives the rebuild on every event. */
 const phase = (periodMs: number) => `animation-delay:-${Math.round(performance.now() % periodMs)}ms`;
 
-/** Lays pills out side by side, centered on x, so several badges never overlap. */
-function pillRow(svg: SVGElement, x: number, y: number, pills: [string, string][]): void {
-  const gap = 6;
-  const total = pills.reduce((n, [t]) => n + pillWidth(t), 0) + gap * Math.max(0, pills.length - 1);
-  let left = Math.min(x - total / 2, 976 - total);
-  for (const [text, cls] of pills) {
-    svg.append(pill(left + pillWidth(text) / 2, y, text, cls));
-    left += pillWidth(text) + gap;
+export function onStageSelect(fn: (agent: AgentName | null) => void): void {
+  onSelect = fn;
+}
+export const selectedStage = (): AgentName | null => selected;
+export function selectStage(agent: AgentName | null): void {
+  selected = agent;
+  onSelect(agent);
+  if (last) renderGraph(last);
+}
+
+type Tick = "verified" | "rejected" | "plain";
+
+/** How each receipt was used by the verifier: lime when a verified claim rests on it, red when a rejected one cited it. */
+export function receiptUse(v: RunView): { ticks: { id: string; use: Tick }[]; missing: number } {
+  const verified = new Set<string>();
+  const rejected = new Set<string>();
+  let missing = 0;
+  for (const verdict of Object.values(v.verdicts)) {
+    for (const c of verdict.checks) {
+      if (!v.receipts[c.receiptId]) {
+        missing++;
+        continue;
+      }
+      if (verdict.status === "verified" && c.ok) verified.add(c.receiptId);
+      else if (verdict.status !== "verified") rejected.add(c.receiptId);
+    }
   }
+  return { ticks: v.receiptOrder.map((id) => ({ id, use: verified.has(id) ? "verified" : rejected.has(id) ? "rejected" : "plain" })), missing };
 }
 
-function pill(x: number, y: number, text: string, cls: string): SVGElement {
-  const w = pillWidth(text);
-  const box = { x: x - w / 2, y: y - 9, width: w, height: 18, rx: 9 };
-  // An opaque backing keeps edges that pass underneath from showing through the tinted fill.
-  return s("g", { class: `pill ${cls}` }, s("rect", { ...box, class: "pill-bg" }), s("rect", box), s("text", { x, y: y + 4, "text-anchor": "middle" }, text));
+type Part = { text: string; tone?: "warn" | "bad" | "wait" };
+
+function stageMeta(v: RunView, a: AgentName): Part[] {
+  const out: Part[] = [];
+  if (v.nodeNotes[a]) out.push({ text: v.nodeNotes[a] });
+  if (v.nodeWarnings[a]) out.push({ text: `${v.nodeWarnings[a]} ${v.nodeWarnings[a] === 1 ? "retry" : "retries"}`, tone: "warn" });
+  return out;
 }
 
-/** Re-renders the whole graph from the view. Cheap (a few dozen nodes), and it keeps the SVG a pure function of state. */
+/** Human outcome of the policy gate: from the report once it exists, which approvals update in place. */
+function guardianOutcome(v: RunView): Part[] {
+  const actions = v.report?.actions;
+  const count = (state: string) => actions?.filter((x) => x.approval.state === state).length ?? 0;
+  const out: Part[] = [];
+  if (count("pending_approval")) out.push({ text: `${count("pending_approval")} awaiting approval`, tone: "wait" });
+  if (count("approved")) out.push({ text: `${count("approved")} approved` });
+  if (count("rejected")) out.push({ text: `${count("rejected")} declined` });
+  return out;
+}
+
+/** Greedy word wrap to a character budget. */
+function wrap(text: string, max: number): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const word of text.split(" ")) {
+    if (line && line.length + 1 + word.length > max) {
+      out.push(line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+/** Packs comma-separated chunks onto as few lines as fit, wrapping any chunk that is too long by itself. */
+function pack(chunks: string[], max: number): string[] {
+  const out: string[] = [];
+  let line = "";
+  for (const chunk of chunks.flatMap((c) => wrap(c, max))) {
+    if (line && line.length + 2 + chunk.length > max) {
+      out.push(line);
+      line = chunk;
+    } else line = line ? `${line}, ${chunk}` : chunk;
+  }
+  if (line) out.push(line);
+  return out;
+}
+
+/** Meta lines under a stage: each part, split at commas and wrapped to the column, gets its own line so columns never collide. */
+function textRows(x: number, y: number, parts: Part[], cls: string, maxChars: number): SVGElement {
+  const t = s("text", { x, y, "text-anchor": "middle", class: cls });
+  let first = true;
+  for (const p of parts)
+    for (const line of pack(p.text.split(", "), maxChars)) {
+      t.append(s("tspan", { x, dy: first ? 0 : 13, class: p.tone ?? "" }, line));
+      first = false;
+    }
+  return t;
+}
+
+function marker(state: string, x: number, fresh: boolean): SVGElement {
+  const g = s("g", { class: `mk mk-${state}`, transform: `translate(${x} ${LINE_Y})` });
+  switch (state) {
+    case "active":
+      g.append(s("circle", { r: 11, class: "ring", style: phase(2000) }), s("circle", { r: 6, class: "core" }));
+      break;
+    case "done":
+      g.append(s("circle", { r: 7, class: "core" }), s("path", { d: "M-3.2,0.2 L-0.8,2.6 L3.4,-2.4", class: `glyph${fresh ? " draw" : ""}`, pathLength: 1 }));
+      break;
+    case "warn":
+      g.append(s("circle", { r: 7, class: "core" }), s("path", { d: "M0,-3.4 L0,0.8 M0,2.9 L0,3.1", class: "glyph" }));
+      break;
+    case "failed":
+      g.append(s("circle", { r: 7, class: "core" }), s("path", { d: "M-2.6,-2.6 L2.6,2.6 M2.6,-2.6 L-2.6,2.6", class: "glyph" }));
+      break;
+    default:
+      g.append(s("circle", { r: 6, class: "core" }));
+  }
+  return g;
+}
+
+/** An arc above the trace line from one stage back to an earlier one. */
+function loop(x1: number, x2: number, lift: number, on: boolean, cls: string, title: string): SVGElement {
+  const top = LINE_Y - lift;
+  const d = `M${x1},${LINE_Y - 9} C${x1},${top} ${x2},${top} ${x2},${LINE_Y - 9}`;
+  return s("path", { d, class: `loop ${cls}${on ? " on" : ""}`, "marker-end": `url(#${on ? `head-${cls}` : "head"})` }, s("title", {}, title));
+}
+
 export function renderGraph(v: RunView): void {
-  const svg = s("svg", { viewBox: "0 0 980 196", class: "graph", role: "img", "aria-label": graphLabel(v) });
-  svg.append(
-    s(
-      "defs",
-      {},
-      s("marker", { id: "arrow", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, s("path", { d: "M0,0 L10,5 L0,10 z", class: "arrowhead" })),
-      s("marker", { id: "arrow-warn", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" }, s("path", { d: "M0,0 L10,5 L0,10 z", class: "arrowhead warn" })),
-    ),
-  );
-
-  // Forward edges between consecutive agents.
-  for (let i = 0; i < AGENT_ORDER.length - 1; i++) {
-    const a = AGENT_ORDER[i] as AgentName;
-    const b = AGENT_ORDER[i + 1] as AgentName;
-    const lit = v.agents[a] !== "idle" && v.agents[b] !== "idle";
-    svg.append(s("line", { x1: X(i) + W / 2, y1: Y + H / 2, x2: X(i + 1) - W / 2 - 2, y2: Y + H / 2, class: `edge${lit ? " on" : ""}`, "marker-end": "url(#arrow)" }));
-  }
-
-  // Analyst asks the investigator for follow-up evidence.
-  const fx1 = cx("analyst") - 30;
-  const fx2 = cx("investigator") + 30;
-  svg.append(s("path", { d: `M${fx1},${Y} C${fx1 - 20},${Y - 34} ${fx2 + 20},${Y - 34} ${fx2},${Y}`, class: `edge arc${v.followUps ? " on" : ""}`, "marker-end": "url(#arrow)" }));
-  if (v.followUps) svg.append(pill((fx1 + fx2) / 2, Y - 26, `${v.followUps} follow-up wave${v.followUps > 1 ? "s" : ""}`, "info"));
-
-  // Verifier bounces rejected claims back to the analyst.
-  const rejected = Object.values(v.rejectedByRound).reduce((a, b) => a + b, 0);
-  const bx1 = cx("verifier") - 20;
-  const bx2 = cx("analyst") + 20;
-  const by = Y + H;
-  svg.append(
-    s("path", { d: `M${bx1},${by} C${bx1 - 10},${by + 44} ${bx2 + 10},${by + 44} ${bx2},${by + 2}`, class: `edge back${rejected ? " on" : ""}`, style: rejected ? phase(1000) : "", "marker-end": rejected ? "url(#arrow-warn)" : "url(#arrow)" }),
-  );
-  svg.append(pill((bx1 + bx2) / 2, by + 34, rejected ? `${rejected} rejected, revised in round ${Math.max(2, v.rounds)}` : "rejects go back", rejected ? "warn" : "muted"));
-
-  // Receipt ledger hangs off the investigator.
-  const lx = cx("investigator");
-  const ledgerOn = v.receiptOrder.length > 0;
-  svg.append(s("line", { x1: lx, y1: Y + H, x2: lx, y2: 148, class: `edge dashed${ledgerOn ? " on" : ""}` }));
-  svg.append(
-    s(
-      "g",
-      { class: `ledger${ledgerOn ? " on" : ""}` },
-      s("title", {}, "Receipt ledger: every tool output stored under a sha-256 content id"),
-      s("rect", { x: lx - 70, y: 148, width: 140, height: 40, rx: 8 }),
-      s("text", { x: lx, y: 165, "text-anchor": "middle", class: "nl" }, "Receipt ledger"),
-      s("text", { x: lx, y: 180, "text-anchor": "middle", class: "ns" }, `${v.receiptOrder.length} receipts, sha-256`),
-    ),
-  );
-  const quarantined = v.counters.quarantined + v.inputQuarantined;
-  if (quarantined) {
-    const text = `${quarantined} quarantined`;
-    svg.append(pill(lx + 78 + pillWidth(text) / 2, 168, text, "bad"));
-  }
-
-  // Agent nodes.
+  last = v;
+  const host = $("#graph");
+  const W = Math.max(MIN_W, Math.round(host.clientWidth || MIN_W));
+  const PAD = W < 720 ? 44 : 60;
+  const step = (W - PAD * 2) / (AGENT_ORDER.length - 1);
+  const X = (a: AgentName) => PAD + AGENT_ORDER.indexOf(a) * step;
   if (v.runId !== lastRun) {
     lastRun = v.runId;
     seen.clear();
   }
-  for (const a of AGENT_ORDER) {
-    const x = cx(a);
-    const state = v.agents[a];
-    const dx = x - W / 2 + 12;
-    const dy = Y + 14;
-    // The SVG is rebuilt on every event, so looping animations take a negative delay that keeps
-    // their phase continuous, and the check mark only draws itself on the render where it appears.
-    const freshDone = state === "done" && seen.get(a) !== "done";
-    seen.set(a, state);
-    const marker =
-      state === "done"
-        ? s("path", { d: `M${dx - 4},${dy} l2.8,3 l5.2,-6`, class: `tick${freshDone ? " draw" : ""}`, pathLength: 1 })
-        : s("circle", { cx: dx, cy: dy, r: 4, class: "dot", style: state === "active" ? phase(1000) : "" });
-    const g = s(
-      "g",
-      { class: `gnode s-${state}`, "data-agent": a },
-      s("title", {}, `${LABELS[a]}: ${ROLE[a]}. ${state}${v.nodeNotes[a] ? `. ${v.nodeNotes[a]}` : ""}`),
-      s("rect", { x: x - W / 2, y: Y, width: W, height: H, rx: 10, class: "body" }),
-      state === "active" ? s("rect", { x: x - W / 2, y: Y, width: W, height: H, rx: 10, class: "beam", pathLength: 100, style: phase(1800) }) : null,
-      marker,
-      s("text", { x: x + 4, y: Y + 19, "text-anchor": "middle", class: "nl" }, LABELS[a]),
-      s("text", { x, y: Y + 35, "text-anchor": "middle", class: "nr" }, ROLE[a]),
-      s("text", { x, y: Y + 50, "text-anchor": "middle", class: "ns" }, v.nodeNotes[a] || " "),
-    );
-    svg.append(g);
-    if (v.nodeWarnings[a]) svg.append(pill(x + W / 2 - 14, Y - 2, `${v.nodeWarnings[a]} retry`, "warn"));
-  }
-  // Guardian outcome: human decisions come from the report once it exists (it is updated in
-  // place when an operator approves or rejects), otherwise from the live policy events.
-  const actions = v.report?.actions;
-  const count = (state: string) => actions?.filter((a) => a.approval.state === state).length ?? 0;
-  const pending = actions ? count("pending_approval") : v.policy.needs_approval;
-  const guard: [string, string][] = [];
-  if (pending) guard.push([`${pending} need approval`, "wait"]);
-  if (count("approved")) guard.push([`${count("approved")} approved`, "info"]);
-  if (count("rejected")) guard.push([`${count("rejected")} declined`, "muted"]);
-  if (v.policy.blocked) guard.push([`${v.policy.blocked} blocked`, "bad"]);
-  pillRow(svg, cx("guardian"), Y + H + 14, guard);
 
-  $("#graph").replaceChildren(svg);
+  const svg = s("svg", { width: W, height: H, viewBox: `0 0 ${W} ${H}`, class: "pipeline", role: "group", "aria-label": graphLabel(v) });
+  const head = (id: string, cls: string) => s("marker", { id, viewBox: "0 0 8 8", refX: 6, refY: 4, markerWidth: 7, markerHeight: 7, orient: "auto" }, s("path", { d: "M0,0.5 L7,4 L0,7.5", class: `head ${cls}` }));
+  svg.append(s("defs", {}, head("head", ""), head("head-follow", "follow"), head("head-revise", "revise")));
+
+  if (selected) svg.append(s("rect", { x: X(selected) - step / 2 + 4, y: 34, width: step - 8, height: 128, rx: 4, class: "sel" }));
+
+  // The trace line, segment by segment: lit once both ends have run.
+  for (let i = 0; i < AGENT_ORDER.length - 1; i++) {
+    const a = AGENT_ORDER[i] as AgentName;
+    const b = AGENT_ORDER[i + 1] as AgentName;
+    const lit = v.agents[a] !== "idle" && v.agents[b] !== "idle";
+    svg.append(s("line", { x1: X(a) + 10, x2: X(b) - 10, y1: LINE_Y, y2: LINE_Y, class: `seg${lit ? " on" : ""}` }));
+  }
+
+  // Feedback loops are real edges: follow-up evidence requests and the verifier's revision round.
+  svg.append(loop(X("analyst") - 6, X("investigator") + 6, 28, v.followUps > 0, "follow", v.followUps ? `The analyst asked for ${v.followUps} follow-up wave(s) of evidence` : "The analyst can ask the investigator for more evidence"));
+  const rejected = Object.values(v.rejectedByRound).reduce((n, x) => n + x, 0);
+  svg.append(loop(X("verifier") - 6, X("analyst") + 6, 28, rejected > 0, "revise", "Rejected claims go back to the analyst for a revision round"));
+  svg.append(
+    s("text", { x: (X("verifier") + X("analyst")) / 2, y: LINE_Y - 30, "text-anchor": "middle", class: `loop-label${rejected ? " warn" : ""}` }, rejected ? `${rejected} rejected, revised in round ${Math.max(2, v.rounds)}` : "rejects return"),
+  );
+  if (v.followUps) svg.append(s("text", { x: (X("analyst") + X("investigator")) / 2, y: LINE_Y - 30, "text-anchor": "middle", class: "loop-label" }, `${v.followUps} follow-up`));
+
+  for (const a of AGENT_ORDER) {
+    const x = X(a);
+    const state = v.agents[a];
+    const fresh = state === "done" && seen.get(a) !== "done";
+    seen.set(a, state);
+    const meta = stageMeta(v, a);
+    const label = `${STAGE_LABEL[a]}, ${STATE_WORD[state]}${meta.length ? `. ${meta.map((m) => m.text).join(", ")}` : ""}`;
+    const g = s("g", { class: `stage s-${state}${selected === a ? " is-sel" : ""}`, "data-agent": a, role: "button", tabindex: 0, "aria-pressed": String(selected === a), "aria-label": `${label}. Filters the trace to this stage.` });
+    g.append(
+      s("rect", { x: x - step / 2 + 4, y: 34, width: step - 8, height: 128, rx: 4, class: "hit" }),
+      marker(state, x, fresh),
+      s("text", { x, y: LINE_Y + 30, "text-anchor": "middle", class: "st-name" }, STAGE_LABEL[a]),
+      s("text", { x, y: LINE_Y + 46, "text-anchor": "middle", class: "st-role" }, STAGE_ROLE[a]),
+    );
+    const rowsOut = [...meta, ...(a === "guardian" ? guardianOutcome(v) : [])];
+    if (rowsOut.length) g.append(textRows(x, LINE_Y + 62, rowsOut, "st-meta", Math.max(10, Math.floor((step - 8) / 5.8))));
+    g.addEventListener("click", () => selectStage(selected === a ? null : a));
+    g.addEventListener("keydown", (e) => {
+      const k = (e as KeyboardEvent).key;
+      if (k === "Enter" || k === " ") {
+        e.preventDefault();
+        selectStage(selected === a ? null : a);
+      } else if (k === "ArrowRight" || k === "ArrowLeft") {
+        e.preventDefault();
+        const i = AGENT_ORDER.indexOf(a) + (k === "ArrowRight" ? 1 : -1);
+        const next = AGENT_ORDER[Math.max(0, Math.min(AGENT_ORDER.length - 1, i))] as AgentName;
+        (host.querySelector(`[data-agent="${next}"]`) as SVGGElement | null)?.focus();
+      } else if (k === "Escape" && selected) selectStage(null);
+    });
+    svg.append(g);
+  }
+
+  // The receipt ledger rail and the stages wired to it.
+  const railFrom = X("investigator") - 30;
+  const railTo = X("reporter") + 30;
+  const { ticks, missing } = receiptUse(v);
+  const on = ticks.length > 0;
+  svg.append(
+    s("text", { x: 4, y: RAIL_Y - 3, class: "rail-name" }, "Receipt ledger"),
+    s("text", { x: 4, y: RAIL_Y + 13, class: "rail-count" }, `${ticks.length} ${ticks.length === 1 ? "receipt" : "receipts"}`),
+    s("line", { x1: railFrom, x2: railTo, y1: RAIL_Y, y2: RAIL_Y, class: `rail${on ? " on" : ""}` }),
+  );
+  const wires: [AgentName, string][] = [
+    ["investigator", "writes"],
+    ["analyst", "cites"],
+    ["verifier", "checks"],
+    ["reporter", "cites"],
+  ];
+  for (const [a, verb] of wires) {
+    const lit = on && v.agents[a] !== "idle";
+    const top = LINE_Y + 104;
+    svg.append(s("line", { x1: X(a), x2: X(a), y1: top, y2: RAIL_Y - 7, class: `wire${lit ? " on" : ""}` }), s("text", { x: X(a) + 6, y: RAIL_Y - 10, class: "wire-verb" }, verb));
+  }
+  const slots = Math.max(ticks.length + (missing ? 1 : 0), 16);
+  const span = railTo - railFrom - 16;
+  const at = (i: number) => railFrom + 8 + ((i + 0.5) / slots) * span;
+  ticks.forEach((t, i) => {
+    const note = t.use === "verified" ? ", cited by a verified claim" : t.use === "rejected" ? ", cited by a rejected claim" : "";
+    svg.append(s("line", { x1: at(i), x2: at(i), y1: RAIL_Y - 5, y2: RAIL_Y + 5, class: `tick ${t.use}` }, s("title", {}, `${t.id}${note}`)));
+  });
+  if (missing) svg.append(s("rect", { x: at(ticks.length) - 3, y: RAIL_Y - 5, width: 6, height: 10, class: "tick-missing" }, s("title", {}, `${missing} citation(s) to a receipt that does not exist`)));
+  const quarantined = v.counters.quarantined + v.inputQuarantined;
+  const notes: string[] = [];
+  if (missing) notes.push(`${missing} cited receipt${missing === 1 ? "" : "s"} missing`);
+  if (quarantined) notes.push(`${quarantined} line${quarantined === 1 ? "" : "s"} quarantined`);
+  if (notes.length) svg.append(s("text", { x: railTo, y: RAIL_Y + 18, "text-anchor": "end", class: "rail-note" }, notes.join(", ")));
+
+  // Keep keyboard focus on the same stage across the rebuild.
+  const focused = (document.activeElement as Element | null)?.closest?.(".stage")?.getAttribute("data-agent");
+  host.replaceChildren(svg);
+  if (focused) (host.querySelector(`[data-agent="${focused}"]`) as SVGGElement | null)?.focus();
+}
+
+/** Re-lays the instrument when its column changes width. */
+export function watchGraphSize(): void {
+  let w = 0;
+  new ResizeObserver(([entry]) => {
+    const next = Math.round(entry?.contentRect.width ?? 0);
+    if (next && next !== w && last) {
+      w = next;
+      renderGraph(last);
+    }
+  }).observe($("#graph"));
 }

@@ -31,29 +31,24 @@ export function markLiveStart(): void {
   liveSince = performance.now();
 }
 
-const pixels = () => h("span", { class: "px", "aria-hidden": "true" }, ...Array.from({ length: 9 }, () => h("i")));
-
 export function renderStatus(v: RunView, live: boolean): void {
   const box = $("#run-status");
-  const runId = v.runId ? h("code", { class: "st-id", title: v.runId }, v.runId) : null;
-  const mode = v.runId ? h("span", { class: "st-mode" }, v.mode === "llm" ? v.model : "simulation") : null;
-
   if (v.phase === "idle") {
     stopClock();
     box.replaceChildren();
     return;
   }
   if (v.phase === "running") {
-    // Built once per run and updated in place, so the loader never restarts mid-cycle.
+    // Built once per run and updated in place, so the clock never restarts mid-run.
     let label = box.querySelector<HTMLElement>(".st-label");
     let time = box.querySelector<HTMLElement>(".st-time");
-    if (!label || !time || !box.querySelector(".px")) {
-      label = h("span", { class: "st-label shimmer" });
+    if (!label || !time) {
+      label = h("span", { class: "st-label" });
       time = h("span", { class: "st-time" });
-      box.replaceChildren(pixels(), label, time);
+      box.replaceChildren(h("span", { class: "st-live", "aria-hidden": "true" }), label, time);
     }
     const who = v.active ? `${v.active[0]?.toUpperCase()}${v.active.slice(1)}` : "Starting";
-    label.textContent = v.activeNote ? `${who}: ${v.activeNote}` : `${who}...`;
+    label.textContent = v.activeNote ? `${who}: ${v.activeNote}` : `${who}…`;
     if (live) startClock(time);
     else {
       stopClock();
@@ -64,5 +59,5 @@ export function renderStatus(v: RunView, live: boolean): void {
   stopClock();
   const total = v.report?.stats.durationMs ?? v.timeline.elapsed;
   const text = v.phase === "completed" ? `Completed in ${fmtMs(total)}` : `Failed after ${fmtMs(v.timeline.elapsed)}`;
-  box.replaceChildren(h("span", { class: `st-done ${v.phase}` }, text), runId ?? "", mode ?? "");
+  box.replaceChildren(h("span", { class: `st-done ${v.phase}` }, text));
 }
