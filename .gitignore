@@ -4,3 +4,9 @@ dist
 .wrangler
 coverage
 *.log
+
+# Local tooling and scratch output
+.claude/
+.hallmark/
+.dev.vars
+.DS_Store
