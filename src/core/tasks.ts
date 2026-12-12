@@ -6,6 +6,8 @@ export interface IncidentBrief {
 }
 export interface PlanInput {
   incident: IncidentBrief;
+  /** Known services from the catalog. The affected one should come from this list when possible. */
+  services: string[];
   tools: { name: ToolName; description: string; args: string }[];
 }
 export interface InvestigateInput {
@@ -33,7 +35,7 @@ const COMMON =
 export const SYSTEM_PROMPTS: Record<TaskName, string> = {
   plan:
     COMMON +
-    ' Task: identify the affected service from the incident report and choose up to 8 first tool calls from input.tools. ' +
+    ' Task: identify the affected service from the incident report (prefer a name from input.services) and choose up to 8 first tool calls from input.tools. ' +
     'Shape: {"service": string, "symptoms": string[], "calls": [{"tool": string, "args": object, "why": string}]}',
   investigate:
     COMMON +

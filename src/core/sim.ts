@@ -21,9 +21,26 @@ const tokens = (s: string): Set<string> =>
 const overlap = (a: Set<string>, b: Set<string>): number => [...a].filter((t) => b.has(t)).length;
 const minutes = (a: string, b: string): number => (Date.parse(b) - Date.parse(a)) / 60_000;
 
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Pick the affected service. Catalog names mentioned in the report win (most mentions, then
+ * the longer name, so "orders-api" beats "orders"), then the naming-convention regex, then a
+ * catalog with exactly one entry.
+ */
+export function resolveService(text: string, catalog: readonly string[]): string | undefined {
+  let best: { name: string; hits: number } | undefined;
+  for (const name of catalog) {
+    const hits = (text.match(new RegExp(`(?<![\\w-])${escapeRe(name)}(?![\\w-])`, "gi")) ?? []).length;
+    if (!hits) continue;
+    if (!best || hits > best.hits || (hits === best.hits && name.length > best.name.length)) best = { name, hits };
+  }
+  return best?.name ?? SERVICE_RE.exec(text)?.[1] ?? (catalog.length === 1 ? catalog[0] : undefined);
+}
+
 export function simPlan(input: PlanInput): Plan {
   const text = input.incident.title + " " + input.incident.report;
-  const service = SERVICE_RE.exec(text)?.[1] ?? "unknown-service";
+  const service = resolveService(text, input.services ?? []) ?? "unknown-service";
   const symptoms = input.incident.report
     .split(/(?<=\.)\s+/)
     .slice(0, 3)

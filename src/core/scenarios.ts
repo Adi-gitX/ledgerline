@@ -187,6 +187,16 @@ function authMemoryLeak(): Scenario {
   };
 }
 
+/** Every service the incident data knows about. Real triage tools have a service catalog; the planner gets it too. */
+export function serviceCatalog(s: Pick<Scenario, "logs" | "deploys" | "metrics" | "runbooks">): string[] {
+  const names = new Set<string>();
+  for (const l of s.logs) names.add(l.service);
+  for (const d of s.deploys) names.add(d.service);
+  for (const m of s.metrics) names.add(m.service);
+  for (const k of Object.keys(s.runbooks)) names.add(k);
+  return [...names].sort();
+}
+
 export const SCENARIOS: Scenario[] = [checkoutPoolExhaustion(), searchUpstreamRateLimit(), authMemoryLeak()];
 
 export function getScenario(id: string): Scenario | undefined {

@@ -1,8 +1,9 @@
 import type { z } from "zod";
 import { FaultInjectingReasoner } from "./faults";
 import { scanForInjection } from "./guards";
+import { sha256Hex } from "./hash";
 import { evaluateAction } from "./policy";
-import { compactReceipts, ReceiptLedger } from "./receipts";
+import { compactReceipts, ledgerRoot, ReceiptLedger } from "./receipts";
 import { buildReport, toFinding } from "./report";
 import {
   CircuitBreaker,
@@ -18,17 +19,18 @@ import {
   TransientError,
   withTimeout,
 } from "./resilience";
-import type { Scenario } from "./scenarios";
+import { type Scenario, serviceCatalog } from "./scenarios";
 import { SYSTEM_PROMPTS, type HypothesizeInput, type InvestigateInput, type PlanInput, type RemediateInput } from "./tasks";
 import { toolCatalog, toolKey, TOOLS } from "./tools";
 import {
   type Action,
   type AgentName,
+  type ActionState,
   type Fault,
   HypothesesSchema,
   InvestigateSchema,
   PlanSchema,
-  type PolicyDecision,
+  type ProposedAction,
   type Reasoner,
   type Receipt,
   type RejectedClaim,
@@ -93,6 +95,18 @@ function formatIssues(error: z.ZodError): string {
     .slice(0, 6)
     .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
     .join("; ");
+}
+
+const INITIAL_STATE: Record<ProposedAction["policy"]["decision"], ActionState> = {
+  auto: "auto",
+  needs_approval: "pending_approval",
+  blocked: "blocked",
+};
+
+/** Deterministic: the same proposal at the same position always gets the same id, so traces stay diffable. */
+async function actionId(index: number, a: Action): Promise<string> {
+  const hash = await sha256Hex(`${index}\n${a.kind}\n${a.target}\n${a.detail}\n${a.hypothesisId}`);
+  return `act_${hash.slice(0, 10)}`;
 }
 
 export function runIncident(o: RunOptions): Promise<RunResult> {
@@ -371,7 +385,7 @@ class IncidentRun {
       await this.emit({ type: "run.started", runId: this.runId, mode: this.reasoner.mode, model: this.reasoner.model, scenarioId: scenario.id, title: scenario.title, faults: [...this.faults] });
 
       await this.agent("planner", "Reading the incident report and choosing the first tool calls");
-      const planInput: PlanInput = { incident: { title: scenario.title, report: scenario.report }, tools: toolCatalog() };
+      const planInput: PlanInput = { incident: { title: scenario.title, report: scenario.report }, services: serviceCatalog(scenario), tools: toolCatalog() };
       const plan = await this.model("planner", "plan", planInput, PlanSchema);
       await this.emit({ type: "agent.output", agent: "planner", summary: `Service ${plan.service}, ${plan.calls.length} tool calls planned`, data: plan });
 
@@ -407,11 +421,12 @@ class IncidentRun {
       await this.agent("guardian", `Evaluating ${actions.length} actions against policy`);
       const knownDeploys = new Set(this.ledger.all().filter((r) => r.tool === "get_deploys").flatMap((r) => r.output.match(/\bd-\d+\b/g) ?? []));
       const ctx = { knownDeploys, verifiedFindings: new Set(findings.map((f) => f.id)), maxReplicas: 10 };
-      const decisions: { action: Action; policy: PolicyDecision }[] = [];
-      for (const action of actions) {
+      const proposed: ProposedAction[] = [];
+      for (const [index, action] of actions.entries()) {
         const policy = evaluateAction(action, ctx);
-        decisions.push({ action, policy });
-        await this.emit({ type: "policy.decision", action, decision: policy.decision, risk: policy.risk, reasons: policy.reasons });
+        const id = await actionId(index, action);
+        proposed.push({ id, action, policy, approval: { state: INITIAL_STATE[policy.decision] } });
+        await this.emit({ type: "policy.decision", actionId: id, action, decision: policy.decision, risk: policy.risk, reasons: policy.reasons });
       }
 
       await this.agent("reporter", "Assembling the report from verified claims only");
@@ -424,9 +439,10 @@ class IncidentRun {
         service: plan.service,
         findings,
         rejected: this.rejected,
-        decisions,
+        actions: proposed,
         stats: { ...this.stats },
         receipts: this.ledger.all(),
+        ledgerRoot: await ledgerRoot(this.ledger.all().map((r) => r.id)),
       });
       await this.emit({ type: "run.completed", report });
       return { runId: this.runId, events: this.events, report, error: null };

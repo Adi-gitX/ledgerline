@@ -165,6 +165,43 @@ export interface PolicyDecision {
   reasons: string[];
 }
 
+/**
+ * Lifecycle of a proposed action after the guardian ran. "auto" and "blocked" are terminal
+ * from the start; "pending_approval" moves to "approved" or "rejected" exactly once.
+ */
+export type ActionState = "auto" | "pending_approval" | "approved" | "rejected" | "blocked";
+export type HumanDecision = "approved" | "rejected";
+
+export interface ActionApproval {
+  state: ActionState;
+  operator?: string;
+  at?: string;
+  note?: string;
+  /** Hash of the audit entry that recorded the decision. */
+  auditHash?: string;
+}
+
+export interface ProposedAction {
+  /** Content-derived id, stable across identical runs. */
+  id: string;
+  action: Action;
+  policy: PolicyDecision;
+  approval: ActionApproval;
+}
+
+/** One link in a run's approval audit chain. hash = sha256(canonical JSON of every other field). */
+export interface AuditEntry {
+  seq: number;
+  runId: string;
+  actionId: string;
+  decision: HumanDecision;
+  operator: string;
+  note: string;
+  at: string;
+  prevHash: string;
+  hash: string;
+}
+
 export interface Citation {
   receiptId: string;
   tool: ToolName;
@@ -212,9 +249,13 @@ export interface Report {
   rootCause: Finding | null;
   otherFindings: Finding[];
   rejected: RejectedClaim[];
-  actions: { action: Action; policy: PolicyDecision }[];
+  actions: ProposedAction[];
   stats: RunStats;
   receipts: { id: string; tool: ToolName; args: ToolArgs }[];
+  /** sha256 over the ordered receipt ids: the evidence every approval is anchored to. */
+  ledgerRoot: string;
+  /** Hash of the newest approval audit entry, or the ledger root when nothing was decided yet. */
+  auditHead: string;
   markdown: string;
 }
 
@@ -250,7 +291,7 @@ export type RunEventBody =
       notes: string[];
       score: number;
     }
-  | { type: "policy.decision"; action: Action; decision: Decision; risk: Risk; reasons: string[] }
+  | { type: "policy.decision"; actionId: string; action: Action; decision: Decision; risk: Risk; reasons: string[] }
   | { type: "run.completed"; report: Report }
   | { type: "run.failed"; error: string };
 

@@ -1,14 +1,10 @@
 import { QUARANTINE_MARK } from "./guards";
+import { sha256Hex } from "./hash";
 import type { CompactReceipt, Receipt, ToolArgs, ToolName } from "./types";
 
 export const MIN_QUOTE_CHARS = 12;
 
 export const normalize = (s: string): string => s.replace(/\s+/g, " ").trim();
-
-async function sha256Hex(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 export function stableArgs(args: ToolArgs): string {
   return JSON.stringify(Object.keys(args).sort().map((k) => [k, args[k]]));
@@ -73,4 +69,9 @@ export function compactReceipts(receipts: Receipt[], perReceipt = 6000, total = 
     used += output.length;
     return { id: r.id, tool: r.tool, args: r.args, output, truncated };
   });
+}
+
+/** Commits to the exact set and order of evidence a run collected. Approvals are chained from this root. */
+export function ledgerRoot(receiptIds: readonly string[]): Promise<string> {
+  return sha256Hex(`ledgerline/ledger/v1\n${receiptIds.join("\n")}`);
 }
