@@ -74,7 +74,7 @@ soft layers and only lift cards, tiles and popovers.
   tool hub, then the seven agents as a horizontal row of cards.
 - **Investigation:** the pipeline, the run telemetry and the trace in the main column; the
   inspector (Conclusion, Actions, Evidence) is sticky on the right and drops below at 1279 px.
-- **Run history** and **Settings** are plain pages with one card each. Below 768 px each run in the history becomes a stacked card instead of a table row.
+- **Run history** and **Settings** are plain pages of cards. Settings pairs the model card with Appearance and a Privacy card that states whether this deployment runs analytics. Below 768 px each run in the history becomes a stacked card instead of a table row.
 - **Docs** has a sticky contents list beside a column of section cards; below 1024 px the list turns into a row of scrollable chips. Code blocks carry a copy button and wrap on phones.
 - Breakpoints: 1536, 1440, 1280, 1024, 900 and 600 px. Tested at 1920, 1536, 1440, 1280, 1024, 768
   and 390.

@@ -59,9 +59,9 @@ Visitors can **bring their own key** for any OpenAI-compatible provider. The key
 
 ## Accomplishments
 
-- 164 Vitest tests, including the hallucinated-citation recovery, tampered audit chains, concurrent decisions, every ingestion format, BYOK redaction and MCP interop with the official SDK client.
+- 167 Vitest tests, including the hallucinated-citation recovery, tampered audit chains, concurrent decisions, every ingestion format, BYOK redaction and MCP interop with the official SDK client.
 - 13 live end-to-end checks (`npm run e2e`) that pass against both the Node server and `wrangler dev`.
-- Worker bundle of 338 KiB (80 KiB gzipped) per `wrangler deploy --dry-run`; the UI ships 133 KB of JavaScript (47 KB gzipped) and 78 KB of CSS (18 KB gzipped), and loads the 179 KB gzipped ECharts chunk after first paint.
+- Worker bundle of 984 KiB (179 KiB gzipped) per `wrangler deploy --dry-run`, most of it Zod 4 and its message locales; `npm audit` reports no vulnerabilities. The UI ships 134 KB of JavaScript (47 KB gzipped) and 78 KB of CSS (18 KB gzipped), and loads the 179 KB gzipped ECharts chunk after first paint.
 - No number on the page is invented: counters match the report's own stats (tested), sparklines are parsed from receipt text, the evidence meter counts budget slots from events (a refused call is flagged as not spending one), and the timeline uses the server's clock.
 
 ## What I learned

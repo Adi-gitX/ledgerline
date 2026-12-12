@@ -247,7 +247,7 @@ npm run e2e          # boots the Node server on a free port and runs live HTTP c
 npm run e2e -- http://127.0.0.1:8787   # or point the same checks at any running server
 ```
 
-The Vitest suite (164 tests) covers the resilience primitives (retry math, Retry-After, timeouts, breaker state transitions, token bucket, bounded concurrency), the receipt ledger, injection guard and policy engine, every tool, the verifier rules, end-to-end runs on all three scenarios, each injected fault, determinism across runs, inconclusive runs, tool budgets, caching and client aborts. It also covers the OpenAI-compatible adapter against a mocked fetch, the HTTP API and SSE stream, incident ingestion (every log, deploy and metric format, limits, injection, refusal without timestamps), the run store and audit chain (tampering, concurrency, 404 and 409 paths, LRU and TTL), BYOK validation and redaction, the MCP endpoint including the official SDK client, the generated crawler files and page metadata, and the UI's run reducer, timeline, tool-budget meter, metric parser, SSE parser, and the verdicts, receipt provenance and trace categories the evidence views read.
+The Vitest suite (167 tests) covers the resilience primitives (retry math, Retry-After, timeouts, breaker state transitions, token bucket, bounded concurrency), the receipt ledger, injection guard and policy engine, every tool, the verifier rules, end-to-end runs on all three scenarios, each injected fault, determinism across runs, inconclusive runs, tool budgets, caching and client aborts. It also covers the OpenAI-compatible adapter against a mocked fetch, the HTTP API and SSE stream, incident ingestion (every log, deploy and metric format, limits, injection, refusal without timestamps), the run store and audit chain (tampering, concurrency, 404 and 409 paths, LRU and TTL), BYOK validation and redaction, the MCP endpoint including the official SDK client, the generated crawler files, page metadata and opt-in analytics rules, and the UI's run reducer, timeline, tool-budget meter, metric parser, SSE parser, and the verdicts, receipt provenance and trace categories the evidence views read.
 
 `npm run e2e` exercises a real server end to end: the SSE stream, a pasted incident, list and detail, an approval, the 409 on a blocked action, MCP initialize, tools/list and tools/call, and BYOK rejection. The same script passes against `npx wrangler dev`, which runs the Workers runtime locally.
 
@@ -272,6 +272,16 @@ npx wrangler kv namespace create RUNS
 ```
 
 Without it, each isolate keeps its own bounded memory store, so a shared run link can 404 if a later request lands on a different isolate.
+
+### Optional: privacy-first analytics
+
+Set `CF_WEB_ANALYTICS_TOKEN` to a Cloudflare Web Analytics site token (dashboard, Web Analytics, add a site, manual JavaScript snippet) in `wrangler.toml` or the Node environment. Without it the app runs no analytics, and **Settings, Privacy** says so. With it, the UI loads Cloudflare's cookieless beacon, which stores nothing in the browser, with three limits:
+
+- Run ids are capability tokens in the query string, so the beacon is not loaded on any page opened with `?run=`.
+- It runs with `spa: false`, so it reports the page load only and never the URL after a run id is added to it.
+- It is not loaded when the browser sends Do Not Track or Global Privacy Control.
+
+Any value that is not a plain alphanumeric token is ignored rather than passed to the page.
 
 ## API
 
@@ -325,6 +335,7 @@ src/server/
   mcp.ts           MCP Streamable HTTP endpoint and tool definitions
   byok.ts          bring-your-own-key validation and secret redaction
   discovery.ts     robots.txt, sitemap.xml, llms.txt and llms-full.txt, built per request
+  analytics.ts     opt-in Cloudflare Web Analytics token from the environment
   node.ts          Node entry
 src/worker.ts      Cloudflare Workers entry
 web/src/           Vite + TypeScript UI, no framework; model.ts is the shared run reducer,
