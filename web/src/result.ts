@@ -1,6 +1,6 @@
 import type { AuditEntry, ProposedAction, Report } from "../../src/core/types";
 import { api, ApiError, type Integrity, type PublicRun } from "./api";
-import { $, button, type Child, download, h } from "./dom";
+import { $, button, type Child, download, h, shake } from "./dom";
 import { citeButton } from "./trace";
 
 export interface ResultState {
@@ -24,6 +24,15 @@ const time = (iso: string) => new Date(iso).toISOString().replace("T", " ").slic
 export function clearResult(message: string): void {
   state = null;
   $("#result").replaceChildren(h("p", { class: "muted" }, message));
+}
+
+/** Skeleton placeholder in the result panel while a run streams or a stored run loads. */
+export function loadingResult(message: string): void {
+  state = null;
+  $("#result").replaceChildren(
+    h("div", { class: "skeleton", "aria-hidden": "true" }, h("i", { class: "w80" }), h("i", { class: "w95" }), h("i", { class: "w60" }), h("i", { class: "block" }), h("i", { class: "w70" })),
+    h("p", { class: "muted small", role: "status" }, message),
+  );
 }
 
 export function showResult(next: ResultState): void {
@@ -57,6 +66,8 @@ async function decide(a: ProposedAction, decision: "approved" | "rejected", note
   const operator = operatorInput.value.trim();
   if (!operator) {
     msg.textContent = "Enter your name above first; it goes into the audit log.";
+    shake(operatorInput);
+    operatorInput.focus();
     operatorInput.focus();
     return;
   }

@@ -59,10 +59,14 @@
 
       <section class="panel center">
         <div class="trace-head">
-          <h2>Live execution trace</h2>
+          <div id="view-tabs" class="seg" role="tablist" aria-label="Run view">
+            <button id="view-trace" class="seg-btn" role="tab" type="button" aria-controls="trace" aria-selected="true">Live trace</button>
+            <button id="view-timeline" class="seg-btn" role="tab" type="button" aria-controls="timeline" aria-selected="false" tabindex="-1">Timeline</button>
+          </div>
           <span id="run-id" class="muted mono small"></span>
         </div>
-        <ol id="trace" class="trace" aria-live="polite"></ol>
+        <ol id="trace" class="trace" role="tabpanel" aria-labelledby="view-trace" aria-live="polite"></ol>
+        <div id="timeline" class="timeline" role="tabpanel" aria-labelledby="view-timeline" hidden></div>
       </section>
 
       <section class="panel right">

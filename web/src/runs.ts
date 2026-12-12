@@ -11,7 +11,7 @@ export function onOpenRun(fn: (id: string, animate: boolean) => void): void {
   onOpen = fn;
 }
 
-const STATUS_CLASS: Record<string, string> = { resolved: "ok", awaiting_approval: "warn", inconclusive: "warn", running: "info", failed: "bad", aborted: "bad" };
+const STATUS_CLASS: Record<string, string> = { resolved: "ok", awaiting_approval: "wait", inconclusive: "warn", running: "info", failed: "bad", aborted: "bad" };
 
 function row(r: RunSummary): HTMLElement {
   return h(
@@ -24,10 +24,10 @@ function row(r: RunSummary): HTMLElement {
       h(
         "div",
         { class: "run-meta" },
-        h("span", { class: `chip ${STATUS_CLASS[r.status] ?? ""}` }, r.status.replaceAll("_", " ")),
+        h("span", { class: `chip ${STATUS_CLASS[r.status] ?? ""}${r.status === "running" || r.status === "awaiting_approval" ? " live" : ""}` }, r.status.replaceAll("_", " ")),
         h("span", { class: "chip" }, r.sourceKind === "custom" ? "pasted" : r.scenarioId),
         h("span", { class: "chip" }, r.mode === "llm" ? `${r.byok ? "your key: " : ""}${r.model}` : "simulation"),
-        r.pendingApprovals ? h("span", { class: "chip warn" }, `${r.pendingApprovals} awaiting approval`) : null,
+        r.pendingApprovals ? h("span", { class: "chip wait" }, `${r.pendingApprovals} awaiting approval`) : null,
         h("small", { class: "muted" }, timeAgo(r.createdAt)),
       ),
       r.rootCause ? h("small", { class: "run-rc" }, r.rootCause) : null,
@@ -54,18 +54,36 @@ export async function refreshRuns(): Promise<void> {
   }
 }
 
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+let hideTimer = 0;
+
+/** Unhide first, then add .show on the next frame so the slide and fade actually transition. */
 export function openDrawer(): void {
+  window.clearTimeout(hideTimer);
   lastFocus = document.activeElement as HTMLElement | null;
   const d = $("#runs-drawer");
+  const scrim = $("#scrim");
   d.hidden = false;
-  $("#scrim").hidden = false;
+  scrim.hidden = false;
+  requestAnimationFrame(() => {
+    d.classList.add("show");
+    scrim.classList.add("show");
+  });
   void refreshRuns();
   ($("#runs-close") as HTMLButtonElement).focus();
 }
 
 export function closeDrawer(): void {
-  $("#runs-drawer").hidden = true;
-  $("#scrim").hidden = true;
+  const d = $("#runs-drawer");
+  const scrim = $("#scrim");
+  d.classList.remove("show");
+  scrim.classList.remove("show");
+  const hide = () => {
+    d.hidden = true;
+    scrim.hidden = true;
+  };
+  if (reducedMotion()) hide();
+  else hideTimer = window.setTimeout(hide, 220);
   lastFocus?.focus();
 }
 
@@ -75,6 +93,6 @@ export function initRunsDrawer(): void {
   $("#runs-refresh").addEventListener("click", () => void refreshRuns());
   $("#scrim").addEventListener("click", closeDrawer);
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !$("#runs-drawer").hidden) closeDrawer();
+    if (e.key === "Escape" && $("#runs-drawer").classList.contains("show")) closeDrawer();
   });
 }

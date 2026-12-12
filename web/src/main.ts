@@ -7,8 +7,9 @@ import { $, h } from "./dom";
 import { renderGraph } from "./graph";
 import { focusReceipt, renderLedger, resetLedger } from "./ledger";
 import { applyEvent, createView, type RunView } from "./model";
-import { clearResult, onRunUpdated, showResult } from "./result";
+import { clearResult, loadingResult, onRunUpdated, showResult } from "./result";
 import { initRunsDrawer, onOpenRun, refreshRuns } from "./runs";
+import { renderTimeline } from "./timeline";
 import { onCite, renderTrace, resetTrace, traceNotice } from "./trace";
 
 const FAULT_INFO: Record<Fault, { label: string; desc: string }> = {
@@ -30,6 +31,7 @@ const ui = {
   controller: null as AbortController | null,
   replayTimer: 0,
   view: createView(),
+  panel: "trace" as "trace" | "timeline",
 };
 
 /** Every state change goes through here: model first, then each panel re-renders from it. */
@@ -38,6 +40,7 @@ function paint(): void {
   renderCounters(ui.view);
   renderTrace(ui.view);
   renderLedger(ui.view);
+  if (ui.panel === "timeline") renderTimeline(ui.view);
   $("#run-id").textContent = ui.view.runId ? `${ui.view.runId} | ${ui.view.mode === "llm" ? ui.view.model : "simulation"}` : "";
 }
 
@@ -50,18 +53,51 @@ function reset(message: string): void {
   paint();
 }
 
+const COUNTERS: { label: string; value: (v: RunView) => number; tone: "warn" | "bad" | "" }[] = [
+  { label: "tool calls", value: (v) => v.counters.tools, tone: "" },
+  { label: "cache hits", value: (v) => v.counters.cached, tone: "" },
+  { label: "retries", value: (v) => v.counters.retries, tone: "warn" },
+  { label: "schema repairs", value: (v) => v.counters.repairs, tone: "warn" },
+  { label: "quarantined lines", value: (v) => v.counters.quarantined + v.inputQuarantined, tone: "bad" },
+  { label: "claims rejected", value: (v) => v.counters.rejected, tone: "warn" },
+  { label: "actions blocked", value: (v) => v.counters.blocked, tone: "bad" },
+];
+let counterTiles: { tile: HTMLElement; num: HTMLElement }[] = [];
+
+/** Tiles are built once and updated in place, so a changed value can pop instead of the whole row redrawing. */
 function renderCounters(v: RunView): void {
-  const c = v.counters;
-  const item = (label: string, value: number, cls = "") => h("div", { class: "counter " + cls }, h("b", {}, String(value)), h("span", {}, label));
-  $("#counters").replaceChildren(
-    item("tool calls", c.tools),
-    item("cache hits", c.cached),
-    item("retries", c.retries, c.retries ? "warn" : ""),
-    item("schema repairs", c.repairs, c.repairs ? "warn" : ""),
-    item("quarantined lines", c.quarantined + v.inputQuarantined, c.quarantined + v.inputQuarantined ? "bad" : ""),
-    item("claims rejected", c.rejected, c.rejected ? "warn" : ""),
-    item("actions blocked", c.blocked, c.blocked ? "bad" : ""),
-  );
+  if (!counterTiles.length) {
+    counterTiles = COUNTERS.map((c) => {
+      const num = h("b", {}, "0");
+      return { tile: h("div", { class: "counter" }, num, h("span", {}, c.label)), num };
+    });
+    $("#counters").replaceChildren(...counterTiles.map((t) => t.tile));
+  }
+  COUNTERS.forEach((c, i) => {
+    const { tile, num } = counterTiles[i]!;
+    const value = c.value(v);
+    if (num.textContent !== String(value)) {
+      num.textContent = String(value);
+      if (value) {
+        num.classList.remove("pop");
+        void num.offsetWidth;
+        num.classList.add("pop");
+      }
+    }
+    tile.className = `counter${value && c.tone ? ` ${c.tone}` : ""}`;
+  });
+}
+
+function setPanel(panel: "trace" | "timeline"): void {
+  ui.panel = panel;
+  $("#view-tabs").dataset.active = panel;
+  for (const p of ["trace", "timeline"] as const) {
+    const btn = $(`#view-${p}`);
+    btn.setAttribute("aria-selected", String(p === panel));
+    btn.tabIndex = p === panel ? 0 : -1;
+    $(`#${p}`).hidden = p !== panel;
+  }
+  if (panel === "timeline") renderTimeline(ui.view);
 }
 
 function renderMode(): void {
@@ -111,6 +147,7 @@ function renderFaults(faults: Fault[]): void {
 
 function setTab(tab: "bundled" | "custom"): void {
   ui.tab = tab;
+  $("#tabs").dataset.active = tab;
   for (const t of ["bundled", "custom"] as const) {
     const btn = $(`#tab-${t}`);
     btn.setAttribute("aria-selected", String(t === tab));
@@ -124,7 +161,7 @@ function updateRunButton(): void {
   const run = $("#run") as HTMLButtonElement;
   const why = $("#run-why");
   if (ui.controller) {
-    run.textContent = "Stop";
+    run.textContent = "Stop run";
     run.classList.add("stop");
     run.disabled = false;
     why.textContent = "";
@@ -154,6 +191,7 @@ async function start(): Promise<void> {
   const custom = ui.tab === "custom";
   if (!custom && !ui.selected) return;
   reset("Running...");
+  loadingResult("Agents are working. The report appears once the reporter finishes, with verified claims only.");
   ui.controller = new AbortController();
   updateRunButton();
   const path = custom ? "/api/runs/custom/stream" : "/api/runs/stream";
@@ -186,6 +224,7 @@ function stop(): void {
 async function openRun(id: string, animate: boolean): Promise<void> {
   if (ui.controller) stop();
   reset("Loading run...");
+  loadingResult("Loading the stored run...");
   let detail;
   try {
     detail = await api.run(id);
@@ -250,6 +289,15 @@ async function init(): Promise<void> {
     }
   });
   $("#run").addEventListener("click", () => (ui.controller ? stop() : void start()));
+  $("#view-trace").addEventListener("click", () => setPanel("trace"));
+  $("#view-timeline").addEventListener("click", () => setPanel("timeline"));
+  $("#view-tabs").addEventListener("keydown", (e) => {
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      setPanel(ui.panel === "trace" ? "timeline" : "trace");
+      $(`#view-${ui.panel}`).focus();
+    }
+  });
+  setPanel("trace");
   renderCustom();
   reset("The report appears here once the reporter finishes. It only contains claims that passed verification.");
   resetTrace("Pick an incident, or paste your own, and press Run. Events stream here as each agent works.");

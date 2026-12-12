@@ -1,5 +1,6 @@
 import { $, h } from "./dom";
 import type { ReceiptView, RunView } from "./model";
+import { parseMetricReceipt, sparkline } from "./spark";
 
 let shown = new Set<string>();
 let receipts: Record<string, ReceiptView> = {};
@@ -8,6 +9,11 @@ export function resetLedger(): void {
   shown = new Set();
   receipts = {};
   $("#receipts").replaceChildren(h("p", { class: "muted small" }, "No receipts yet."));
+}
+
+function sparkFor(output: string): HTMLElement | null {
+  const series = parseMetricReceipt(output);
+  return series ? sparkline(series) : null;
 }
 
 export function renderLedger(v: RunView): void {
@@ -22,6 +28,7 @@ export function renderLedger(v: RunView): void {
       "div",
       { class: "receipt", id: `rcpt-${r.id}`, tabindex: "0", role: "button", "aria-expanded": "false" },
       h("div", { class: "rh" }, h("code", {}, r.id), h("span", { class: "tool" }, r.tool), r.quarantined ? h("span", { class: "q" }, `${r.quarantined} quarantined`) : null),
+      r.tool === "query_metric" ? sparkFor(r.output) : null,
       h("pre", {}, r.output),
     );
     const toggle = () => {

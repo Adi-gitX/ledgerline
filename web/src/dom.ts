@@ -43,3 +43,10 @@ export function timeAgo(iso: string): string {
   if (s < 86400) return `${Math.round(s / 3600)}h ago`;
   return new Date(iso).toLocaleDateString();
 }
+
+/** Restarts the shake animation on an element, used for input the user has to fix. */
+export function shake(el: HTMLElement): void {
+  el.classList.remove("shake");
+  void el.offsetWidth;
+  el.classList.add("shake");
+}

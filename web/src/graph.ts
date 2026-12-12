@@ -29,6 +29,10 @@ const cx = (a: AgentName) => X(AGENT_ORDER.indexOf(a));
 
 const pillWidth = (text: string) => 10 + text.length * 7;
 
+let lastRun: string | null = null;
+const seen = new Map<AgentName, string>();
+const phase = (periodMs: number) => `animation-delay:-${Math.round(performance.now() % periodMs)}ms`;
+
 /** Lays pills out side by side, centered on x, so several badges never overlap. */
 function pillRow(svg: SVGElement, x: number, y: number, pills: [string, string][]): void {
   const gap = 6;
@@ -79,7 +83,7 @@ export function renderGraph(v: RunView): void {
   const bx2 = cx("analyst") + 20;
   const by = Y + H;
   svg.append(
-    s("path", { d: `M${bx1},${by} C${bx1 - 10},${by + 44} ${bx2 + 10},${by + 44} ${bx2},${by + 2}`, class: `edge back${rejected ? " on" : ""}`, "marker-end": rejected ? "url(#arrow-warn)" : "url(#arrow)" }),
+    s("path", { d: `M${bx1},${by} C${bx1 - 10},${by + 44} ${bx2 + 10},${by + 44} ${bx2},${by + 2}`, class: `edge back${rejected ? " on" : ""}`, style: rejected ? phase(1000) : "", "marker-end": rejected ? "url(#arrow-warn)" : "url(#arrow)" }),
   );
   svg.append(pill((bx1 + bx2) / 2, by + 34, rejected ? `${rejected} rejected, revised in round ${Math.max(2, v.rounds)}` : "rejects go back", rejected ? "warn" : "muted"));
 
@@ -104,15 +108,30 @@ export function renderGraph(v: RunView): void {
   }
 
   // Agent nodes.
+  if (v.runId !== lastRun) {
+    lastRun = v.runId;
+    seen.clear();
+  }
   for (const a of AGENT_ORDER) {
     const x = cx(a);
     const state = v.agents[a];
+    const dx = x - W / 2 + 12;
+    const dy = Y + 14;
+    // The SVG is rebuilt on every event, so looping animations take a negative delay that keeps
+    // their phase continuous, and the check mark only draws itself on the render where it appears.
+    const freshDone = state === "done" && seen.get(a) !== "done";
+    seen.set(a, state);
+    const marker =
+      state === "done"
+        ? s("path", { d: `M${dx - 4},${dy} l2.8,3 l5.2,-6`, class: `tick${freshDone ? " draw" : ""}`, pathLength: 1 })
+        : s("circle", { cx: dx, cy: dy, r: 4, class: "dot", style: state === "active" ? phase(1000) : "" });
     const g = s(
       "g",
       { class: `gnode s-${state}`, "data-agent": a },
       s("title", {}, `${LABELS[a]}: ${ROLE[a]}. ${state}${v.nodeNotes[a] ? `. ${v.nodeNotes[a]}` : ""}`),
-      s("rect", { x: x - W / 2, y: Y, width: W, height: H, rx: 10 }),
-      s("circle", { cx: x - W / 2 + 12, cy: Y + 14, r: 4, class: "dot" }),
+      s("rect", { x: x - W / 2, y: Y, width: W, height: H, rx: 10, class: "body" }),
+      state === "active" ? s("rect", { x: x - W / 2, y: Y, width: W, height: H, rx: 10, class: "beam", pathLength: 100, style: phase(1800) }) : null,
+      marker,
       s("text", { x: x + 4, y: Y + 19, "text-anchor": "middle", class: "nl" }, LABELS[a]),
       s("text", { x, y: Y + 35, "text-anchor": "middle", class: "nr" }, ROLE[a]),
       s("text", { x, y: Y + 50, "text-anchor": "middle", class: "ns" }, v.nodeNotes[a] || " "),
@@ -126,7 +145,7 @@ export function renderGraph(v: RunView): void {
   const count = (state: string) => actions?.filter((a) => a.approval.state === state).length ?? 0;
   const pending = actions ? count("pending_approval") : v.policy.needs_approval;
   const guard: [string, string][] = [];
-  if (pending) guard.push([`${pending} need approval`, "warn"]);
+  if (pending) guard.push([`${pending} need approval`, "wait"]);
   if (count("approved")) guard.push([`${count("approved")} approved`, "info"]);
   if (count("rejected")) guard.push([`${count("rejected")} declined`, "muted"]);
   if (v.policy.blocked) guard.push([`${v.policy.blocked} blocked`, "bad"]);
